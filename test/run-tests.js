@@ -82,6 +82,7 @@ function makeEl(tag) {
 
 const byId = {};
 const documentStub = {
+  documentElement: makeEl("html"),   // applyFontScale() 會把 data-font-size／--font-scale 寫在這裡
   getElementById(id) { return byId[id] || (byId[id] = makeEl("div#" + id)); },
   createElement(tag) { return makeEl(tag); },
   addEventListener() {},
@@ -105,7 +106,8 @@ const ctx = vm.createContext({
 });
 
 const FILES = [
-  "js/icons.js", "js/config.js", "js/state.js", "js/audio.js", "js/options.js", "js/cards.js", "js/map.js",
+  "js/icons.js", "js/config.js", "js/state.js", "js/audio.js", "js/options.js",
+  "js/lang-en.js", "js/i18n.js", "js/cards.js", "js/map.js",
   "js/battle.js", "js/drag.js", "js/fx.js", "js/battle-ui.js",
   "js/battle-flow.js", "js/tutorial.js", "js/screens.js", "js/main.js",
 ];
@@ -470,25 +472,28 @@ const TEST_CODE = `
     deckPickIndex = -1;
     deckCardClick(0);
     deckCardClick(1);
-    ok("金幣不足有提示", T.byId["deck-msg"].textContent.indexOf("20 金幣") >= 0);
-    const bar0 = document.body.children ? document.body.children.find(c => c && c.id === "confirm-bar") : null;
-    ok("金幣不足不開確認列", bar0 == null);
+    ok("熔合預覽面板出現（金幣不足）", mergePreviewEl != null);
+    const note0 = mergePreviewEl.children.find(c => c.className === "mp-note");
+    ok("預覽面板列出 20 金幣代價", note0 != null && note0.textContent.indexOf("20 金幣") >= 0);
+    const btns0 = mergePreviewEl.children.find(c => c.className === "mp-btns");
+    const ok0 = btns0.children.find(c => c.id === "merge-ok-btn");
+    ok("金幣不足確認鈕禁用", ok0 != null && ok0.disabled === true);
+    if (ok0 && ok0.onclick) ok0.onclick();   // 禁用狀態按了也不該熔
     eq("金幣不足牌組不變", run.deck.length, 2);
     // 金幣足夠 → 扣款並融合
     run.gold = 50;
     deckPickIndex = -1;
     deckCardClick(0);
     deckCardClick(1);
-    const bar2 = document.body.children ? document.body.children.find(c => c && c.id === "confirm-bar") : null;
-    ok("代價配方確認列出現", bar2 != null);
-    const okBtn2 = bar2 && bar2.children
-      ? bar2.children.find(c => c && String(c.tagName).toLowerCase() === "button") : null;
+    const btns2 = mergePreviewEl.children.find(c => c.className === "mp-btns");
+    const okBtn2 = btns2.children.find(c => c.id === "merge-ok-btn");
+    ok("代價配方確認鈕可按", okBtn2 != null && !okBtn2.disabled);
     if (okBtn2 && okBtn2.onclick) okBtn2.onclick();
     eq("奇蹟配方扣 20 金幣", run.gold, 30);
     eq("融合成功牌組剩 1 張", run.deck.length, 1);
     eq("產物為永動連鎖核心", run.deck[0].mech, "perpetual_core");
     await sleepMs(800);
-    newRun();   // 還原 8 張起始牌組，供後續商店測試使用
+    newRun();   // 還原 9 張起始牌組，供後續商店測試使用
   }
 
   /* ===== 4d. 超級道具效果（useItem） ===== */
@@ -620,15 +625,13 @@ const TEST_CODE = `
     deckCardClick(2);
     ok("非法熔合有錯誤訊息", T.byId["deck-msg"].textContent.indexOf("無法熔合") >= 0);
     eq("非法熔合牌組不變", run.deck.length, 4);
-    // 合法配方：1~6 + 2~8 → 精準骰 4~8
+    // 合法配方：1~6 + 2~8 → 精準骰 4~8（v1.3.2 起先開熔合預覽面板）
     deckPickIndex = -1;
     deckCardClick(0);
     deckCardClick(1);
-    // 遊戲與測試共用同一個假 document：showConfirm 的確認列就掛在 document.body 下
-    const bar = document.body && document.body.children
-      ? document.body.children.find(c => c && c.id === "confirm-bar") : null;
-    ok("熔合確認列出現", bar != null);
-    const okBtn = bar && bar.children ? bar.children.find(c => c && String(c.tagName).toLowerCase() === "button") : null;
+    ok("熔合預覽面板出現", mergePreviewEl != null);
+    const btns = mergePreviewEl.children.find(c => c.className === "mp-btns");
+    const okBtn = btns.children.find(c => c.id === "merge-ok-btn");
     ok("熔合確認按鈕存在", okBtn != null);
     if (okBtn && okBtn.onclick) okBtn.onclick();
     eq("熔合後少一張", run.deck.length, 3);
@@ -663,11 +666,10 @@ const TEST_CODE = `
     const lenBefore = run.deck.length;
     deckCardClick(nums[0].i);
     deckCardClick(nums[1].i);
-    // 點下確認列的「確定熔合」按鈕（showConfirm 掛在 stub document.body 下）
-    const bar = document.body && document.body.children
-      ? document.body.children.find(c => c && c.id === "confirm-bar") : null;
-    ok("熔合確認列出現", bar != null);
-    const okBtn = bar && bar.children ? bar.children.find(c => c && String(c.tagName).toLowerCase() === "button") : null;
+    // v1.3.2 起熔合走預覽面板：按「確定熔合」執行
+    ok("熔合預覽面板出現", mergePreviewEl != null);
+    const rbtns = mergePreviewEl.children.find(c => c.className === "mp-btns");
+    const okBtn = rbtns.children.find(c => c.id === "merge-ok-btn");
     ok("熔合確認按鈕存在", okBtn != null);
     if (okBtn && okBtn.onclick) okBtn.onclick();
     eq("熔合成功後牌組少一張", run.deck.length, lenBefore - 1);
@@ -732,7 +734,8 @@ const TEST_CODE = `
     const bolt = makeCard({ type: "mech", mech: "bolt" });
     battle.board = newBoard();
     battle.board[0][0] = bolt;
-    ok("每場限 1 次：已有雷擊就不能再放", !canPlaceAt(makeCard({ type: "mech", mech: "bolt" }), 1, 1).ok);
+    // v1.3.2 雷擊改「機制卡共鳴」：不再每場限 1 次，第二張也能放
+    ok("雷擊不再每場限 1 次（可再放一張）", canPlaceAt(makeCard({ type: "mech", mech: "bolt" }), 1, 1).ok);
   }
 
   /* ===== 12. 傷害結算 ===== */
@@ -773,15 +776,15 @@ const TEST_CODE = `
     updateHud();
     ok("HUD HP 已更新", T.byId["hud-hp"].textContent.indexOf("/") >= 0);
     newRun();
-    eq("newRun 重置牌組", run.deck.length, 8);
+    eq("newRun 重置牌組", run.deck.length, 9);   // v1.3.0 開局加雙子骰 → 9 張
     eq("newRun 重置金幣", run.gold, 0);
   }
 
-  /* ===== 15. 結算動畫 2 秒上限 ===== */
+  /* ===== 15. 結算動畫：不設總時長上限 ===== */
   {
-    // 還原真實動畫參數（section 13 為了加速把它們調成 1ms）
-    CONFIG.animStepMs = 650;
-    CONFIG.animHitMs = 800;
+    // 動畫參數壓到最小：這一段只驗「沒有時長上限、整段都會演完」，不驗真實秒數
+    CONFIG.animStepMs = 1;
+    CONFIG.animHitMs = 1;
     startBattle("normal");
     battle.monsterHp = 99999; battle.monsterMaxHp = 99999;
     run.act = 9999; run.maxAct = 9999;
@@ -802,14 +805,14 @@ const TEST_CODE = `
       if (!battle.board[cell[0]][cell[1]]) battle.board[cell[0]][cell[1]] = makeCard({ type: "mech", mech: mk });
     });
     const result = calculateDamage(battle.board, { warp: false, warpAdd: 0 });
-    ok("重棋盤結算預估超過 2 秒（會被壓縮）", estimateSettleMs(result) > 2000);
+    const hpBefore = battle.monsterHp;
+    ok("結算時長上限已移除（沒有預算／截止時間／壓縮倍率）",
+      typeof estimateSettleMs === "undefined" && typeof animDeadline === "undefined" &&
+      typeof animSpeed === "undefined" && typeof ANIM_BUDGET_MS === "undefined");
     battle.animating = false;
-    const t0 = Date.now();
     await playAttackAnimation(result);
-    const elapsed = Date.now() - t0;
-    ok("結算動畫 ≤ 2 秒（實際 " + elapsed + "ms）", elapsed <= 2000);
-    eq("動畫速度已還原", animSpeed, 1);
-    eq("動畫截止已清除", animDeadline, 0);
+    ok("重棋盤結算完整演完（傷害全部落地，沒有被截斷）", battle.monsterHp < hpBefore);
+    ok("結算結束後解除動畫鎖", battle.animating === false);
   }
 
   /* ===== 16. 過場動畫開關 ===== */
@@ -1116,7 +1119,7 @@ const TEST_CODE = `
   /* ===== 18. 音效 ===== */
   {
     const keys = Object.keys(SFX_SYNTH).sort().join(",");
-    eq("音效：11 個合成音效", keys, "block,crit,defeat,hit,hurt,pickup,place,putdown,round,slay,victory");
+    eq("音效：12 個合成音效", keys, "block,crit,defeat,hit,hurt,pickup,place,putdown,round,slay,thump,victory");
     ok("音效：SFX_FILES 已接上音源包（14 個 key）",
       Object.keys(SFX_FILES).length === 14 &&
       Object.keys(SFX_FILES).every(k => SFX_FILES[k] === "assets/audio/" + k + ".wav"));
@@ -1189,7 +1192,7 @@ const TEST_CODE = `
     battle.placedThisRound = 0;
     ok("教學：進入教學戰鬥", battle.tutorial === true && battle.active === true);
     ok("教學：顯示在戰鬥畫面", document.getElementById("screen-battle").classList.contains("active"));
-    eq("教學：固定 4 張牌組", run.deck.length, 4);
+    eq("教學：固定 5 張牌組", run.deck.length, 5);   // v1.3.2 加入超新星骰（名場面演出）
     ok("教學：牌組含機制卡（狂暴）", run.deck.some(c => c.type === "mech" && c.mech === "berserk"));
     ok("教學：牌組含道具卡（狙擊）", run.deck.some(c => c.type === "func" && c.func === "pierce"));
     eq("教學：道具卡進道具欄", battle.items.length, 1);
@@ -1204,7 +1207,8 @@ const TEST_CODE = `
 
     // 1) 藍色數字卡：選 → 放
     battle.selectedHandIndex = -1;
-    const numIdx = battle.hand.findIndex(c => c.type === "number");
+    // 固定挑 5 點那張：教學「一擊帶走」的劇本才不會因手牌順序而搖擺
+    const numIdx = battle.hand.findIndex(c => c.type === "number" && c.value === 5);
     selectHandCard(numIdx);
     eq("教學：選牌後進到第二步", tutorial.step, 1);
     ok("教學：改為高亮棋盤", document.getElementById("board").classList.contains("guide-focus"));
@@ -1229,7 +1233,7 @@ const TEST_CODE = `
     ok("教學：到確認步驟自動收起道具抽屜",
       document.getElementById("items").classList.contains("hidden"));
     ok("教學：確認步驟高亮按鈕", document.getElementById("confirm-btn").classList.contains("guide-focus"));
-    ok("教學：狙擊加成生效", battle.roundBonus > 0);
+    ok("教學：狙擊倍率生效", battle.roundPierceMult > 1);
 
     // 4) 確認攻擊：紫卡強化＋道具加成，一擊帶走
     await confirmAttack();
@@ -1301,8 +1305,8 @@ const TEST_CODE = `
     setBattleView("play");
     ok("教學repeat：回出牌鏡頭高亮手牌",
       document.getElementById("hand").classList.contains("guide-focus"));
-    ok("教學repeat：顯示「再放卡」文字",
-      document.getElementById("guide-text").textContent.indexOf("再放卡") >= 0);
+    ok("教學repeat：顯示再放卡文字",
+      document.getElementById("guide-text").textContent.indexOf("連鎖引爆") >= 0);
 
     // 道具步驟：教學自動開抽屜，切鏡頭後不能被 closeItemDrawer 蓋掉
     tutorial.flags.item = false;   // 回到道具教學步驟（number／mech 已完成）
@@ -1380,7 +1384,7 @@ const TEST_CODE = `
     battle.hand = [];
     battle.items = [];
     battle.selectedHandIndex = -1;
-    battle.roundBonus = 0;
+    battle.roundPierceMult = 1;
     battle.warpActive = false;
     battle.monsterMaxHp = 999;
     battle.monsterHp = 999;   // 別打死，避免進入勝利流程
@@ -1457,12 +1461,11 @@ const TEST_CODE = `
       if (c.hp < 135 || c.hp > 540) hpOk = false;   // 60 × (1.5~3)^2
     }
     ok("指數血量：第 3 輪小怪 135~540（每輪 ×1.5~3 隨機）", hpOk);
-    let bossOk = true;
-    for (let i = 0; i < 60; i++) {
-      const c = scaledMonsterConfig("boss", 3);
-      if (c.hp < 1350 || c.hp > 3750) bossOk = false;   // 150 × (3~5)^2
-    }
-    ok("指數血量：第 3 輪 Boss 1350~3750（每輪 ×3~5 隨機）", bossOk);
+    // v1.3.3 BOSS 改溫和指數 ×1.6/輪：150/240/384/614（第 2 輪不再 450~750）
+    eq("BOSS 溫和指數：第 1 輪 150", scaledMonsterConfig("boss", 1).hp, 150);
+    eq("BOSS 溫和指數：第 2 輪 240", scaledMonsterConfig("boss", 2).hp, 240);
+    eq("BOSS 溫和指數：第 3 輪 384", scaledMonsterConfig("boss", 3).hp, 384);
+    eq("BOSS 溫和指數：第 4 輪 614", scaledMonsterConfig("boss", 4).hp, 614);
     // 怪物傷害改「線性」成長：powerMul = (1 + 0.8×輪差) × ±30% 浮動（血量維持指數）
     let pow1Ok = true;
     for (let i = 0; i < 60; i++) {
@@ -1579,7 +1582,8 @@ const TEST_CODE = `
     eq("紅包：選中卡加入牌組", run.deck.length, deckR + 1);
     T.byId["card-popup-btn"].dispatch("click");
 
-    // 秘術包：機率上架（打破「永遠買得到」）＋每店限購 1
+    // 秘術包：第 1 層（layer 0）維持機率上架（v1.4.x：第 2 層起改為必定上架，見 21d）
+    run.layer = 0;
     CONFIG.greenPackChance = 100;
     openPostShop(0);
     ok("綠包：機率 100% 必上架", postShopStock.some(p => p.kind === "green"));
@@ -1591,14 +1595,49 @@ const TEST_CODE = `
     postShopBought = new Set();
     run.gold = 200;
     const deckG = run.deck.length;
-    buyPostPack(POST_PACKS[2]);   // 綠包 40G
-    eq("綠包：首購扣 40 金", run.gold, 160);
+    const greenPrice = POST_PACKS[2].price;   // 價格只存在 POST_PACKS，測試不寫死數字
+    buyPostPack(POST_PACKS[2]);
+    eq("綠包：首購扣款（" + greenPrice + " 金）", run.gold, 200 - greenPrice);
     eq("綠包：綠卡加入牌組", run.deck.length, deckG + 1);
     ok("綠包：買完自動下架", !postShopStock.some(p => p.kind === "green"));
     T.byId["card-popup-btn"].dispatch("click");
     buyPostPack(POST_PACKS[2]);   // 同店再買 → 限購擋下
-    eq("綠包：同店限購 1（不扣款）", run.gold, 160);
+    eq("綠包：同店限購 1（不扣款）", run.gold, 200 - greenPrice);
     eq("綠包：限購後牌組不變", run.deck.length, deckG + 1);
+
+    // v1.3.7 戰後商店 UI：秘術卡包標籤＋價格單一來源
+    postShopStock = POST_PACKS.map(p => p);
+    postShopBought = new Set();
+    run.gold = 999;
+    renderPostPacks();
+    const packsRow2 = document.getElementById("post-packs");
+    const greenPackEl = packsRow2.children[2];
+    ok("秘術卡包：有「稀有綠卡」標籤",
+      greenPackEl._html.indexOf("pack-tag") >= 0 && greenPackEl._html.indexOf("稀有綠卡") >= 0);
+    ok("秘術卡包：價格取 POST_PACKS（" + greenPrice + "）",
+      greenPackEl._html.indexOf("🪙 " + greenPrice) >= 0);
+    ok("其他卡包沒有綠卡標籤", packsRow2.children[0]._html.indexOf("pack-tag") < 0);
+
+    // v1.3.7 配方一覽：3 張綠色秘術卡的融合配方要在圖鑑以綠框列出
+    // （資料驅動：只要 FUSION_RECIPES 的產物屬於 GREEN_MECHS 就會自動標綠）
+    showRecipeList();
+    // 彈窗是 createElement 出來的，stub 的 getElementById 不會自動登記 → 直接用模組變數
+    const recipeModal = recipeModalEl;
+    const legendEl = recipeModal.children.filter(c => (c.className || "") === "rm-legend")[0];
+    ok("配方一覽：有綠卡配方圖例", !!legendEl && legendEl.textContent.indexOf("秘術卡") >= 0);
+    const listEl = recipeModal.children.filter(c => (c.className || "") === "rm-list")[0];
+    const greenLines = listEl.children.filter(c => (c.className || "").indexOf("green") >= 0);
+    const listText = listEl.children.map(c => c.textContent).join(" | ");
+    ["翡翠藤蔓", "荊棘之心", "幸運草"].forEach(n => {
+      ok("配方一覽：含「" + n + "」融合配方", listText.indexOf(n) >= 0);
+    });
+    eq("配方一覽：綠卡配方全數以綠框標示", greenLines.length,
+      FUSION_RECIPES.filter(recipeIsGreen).length);
+    ok("配方一覽：綠卡配方都排在最後", greenLines.length > 0 &&
+      listEl.children.slice(-greenLines.length).every(c => (c.className || "").indexOf("green") >= 0));
+    ok("配方一覽：綠卡配方帶 🌿 前綴", greenLines.every(c => c.textContent.indexOf("🌿") >= 0));
+    if (recipeModal.remove) recipeModal.remove();
+    recipeModalEl = null;
 
     const deckBefore2 = run.deck.length;
     run.gold = 10;
@@ -1711,7 +1750,7 @@ const TEST_CODE = `
     battle.hand = [];
     battle.items = [];
     battle.selectedHandIndex = -1;
-    battle.roundBonus = 0;
+    battle.roundPierceMult = 1;
     battle.warpActive = false;
     renderBattle();
 
@@ -1735,12 +1774,13 @@ const TEST_CODE = `
     eq("預覽：預估總傷害立刻變 10", previewDamage().total, 10);
     eq("預覽：計算不會改動棋盤原值", battle.board[0][0].value, 5);
 
-    // 使用白色狙擊道具 → 預估傷害立刻 +5
+    // 使用白色狙擊道具 → 預估傷害立刻 ×1.5（10 → 15，加成以額外一擊呈現）
     battle.items = [{ ...makeCard({ type: "func", func: "pierce" }) }];
     battle.itemUsesLeft = 1;
     renderBattle();
     useItem(0);
-    eq("預覽：道具加成只算一次", previewDamage().itemBonus, 5);
+    eq("預覽：狙擊 ×1.5 的額外一擊", previewDamage().itemBonus, 5);
+    eq("預覽：狙擊後總傷害 15", previewDamage().total, 15);
 
     // 拿掉紫卡 → 數字回復原值（預覽是即時計算，不是把加成寫進卡片）
     const removed = clearCardAt(0, 1);
@@ -1748,7 +1788,7 @@ const TEST_CODE = `
     renderBattle();
     ok("預覽：格子取消 buffed 標記", !document.getElementById("board").children[0].classList.contains("buffed"));
 
-    battle.roundBonus = 0;
+    battle.roundPierceMult = 1;
     battle.items = [];
     renderBattle();
 
@@ -1760,6 +1800,404 @@ const TEST_CODE = `
 
     battle.monsterType = "slime";
     renderBattle();
+  }
+
+  /* ===== 21b. 道具改版：狙擊乘算破甲／疾風免費道具／破防易傷／治療急救 ===== */
+  {
+    CONFIG.animStepMs = 1; CONFIG.animHitMs = 1;
+    const prevSettle = OPTIONS.settlement;
+    const numCard = (v) => {
+      const c = makeCard({ type: "number", min: v, max: v });
+      c.value = v;
+      return c;
+    };
+    const resetField = (monsterType, monsterDmg) => {
+      battle.monsterType = monsterType;
+      battle.monsterDmg = monsterDmg;
+      battle.frozenCells = new Set();
+      battle.placedThisRound = 0;
+      battle.placedThisRoundUids = new Set();
+      battle.board = newBoard();
+      battle.hand = [];
+      battle.drawPile = [];
+      battle.discardPile = [];
+      battle.items = [];
+      battle.itemUsesLeft = 1;
+      battle.roundPierceMult = 1;
+      battle.hasteFreePending = false;
+      battle.roundExpose = false;
+      battle.roundBlock = false;
+      battle.roundReflect = false;
+      battle.roundLifesteal = false;
+      battle.roundShieldOverflow = false;
+      battle.roundBerserkStack = false;
+      battle.warpActive = false;
+      battle.warpAdd = 0;
+      battle.shield = 0;
+      battle.lastStandUsed = false;
+      battle.lastStand = false;
+      battle.animating = false;
+      battle.gameOver = false;
+      battle.active = true;
+      run.deck = [];
+      run.maxAct = 50;
+      run.act = 50;
+      renderBattle();
+    };
+
+    newRun();
+    await settleAll();
+    startBattle("normal");
+
+    // 狙擊：總傷害 ×1.5，且無視石像鬼每張 -3 的減傷
+    // 兩張卡刻意放對角：相鄰同值卡會被「戰地熔合」自動併成一張
+    resetField("gargoyle", 0);
+    battle.board[0][0] = numCard(8);
+    battle.board[3][3] = numCard(8);
+    eq("狙擊前：石像鬼減傷計入預覽（8-3 ×2）", previewDamage().total, 10);
+    battle.items = [{ ...makeCard({ type: "func", func: "pierce" }) }];
+    useItem(0);
+    eq("狙擊：★0 倍率 1.5", battle.roundPierceMult, 1.5);
+    eq("狙擊：無視減傷並 ×1.5（16 → 24）", previewDamage().total, 24);
+    battle.monsterHp = battle.monsterMaxHp = 200;
+    setOption("settlement", "single");
+    await confirmAttack();
+    await sleepMs(40);
+    eq("狙擊：實際結算吃到倍率與無視減傷", 200 - battle.monsterHp, 24);
+    resetField("slime", 0);
+    battle.items = [{ ...makeCard({ type: "func", func: "pierce", level: 3 }) }];
+    useItem(0);
+    eq("狙擊：★3 倍率 2.1（每級 +0.2）", battle.roundPierceMult, 2.1);
+
+    // 破防：怪物攻擊 -50%，且怪物受到的傷害 +30%
+    resetField("slime", 20);
+    battle.board[0][0] = numCard(10);
+    eq("破防前：預覽 10", previewDamage().total, 10);
+    battle.items = [{ ...makeCard({ type: "func", func: "expose" }) }];
+    useItem(0);
+    ok("破防：標記本回合破防", battle.roundExpose === true);
+    eq("破防：受到傷害 +30%（10 → 13）", previewDamage().total, 13);
+    battle.monsterHp = battle.monsterMaxHp = 200;
+    setOption("settlement", "single");
+    await confirmAttack();
+    await sleepMs(40);
+    eq("破防：實際結算 +30% 易傷", 200 - battle.monsterHp, 13);
+    eq("破防：怪物攻擊 -50%（20 → 10）", run.act, 40);
+
+    // 疾風：道具上限 +1、抽 2 張、下一個道具 50% 不消耗
+    resetField("slime", 0);
+    battle.items = [
+      { ...makeCard({ type: "func", func: "haste" }) },
+      { ...makeCard({ type: "func", func: "pierce" }) },
+    ];
+    battle.hand = [];
+    battle.drawPile = Array.from({ length: 6 }, () => numCard(1));
+    battle.itemUsesLeft = 1;
+    useItem(0);
+    eq("疾風：道具上限 +1（用掉 1 個再補回）", battle.itemUsesLeft, 1);
+    eq("疾風：立刻抽 2 張牌", battle.hand.length, 2);
+    ok("疾風：標記下一個道具 50% 不消耗", battle.hasteFreePending === true);
+    // 把骰子釘在 50% 必中 → 下一個道具留在道具欄
+    const realRandom = Math.random;
+    Math.random = () => 0;
+    useItem(0);
+    Math.random = realRandom;
+    eq("疾風餘勢：命中時卡片留在道具欄", battle.items.length, 1);
+    eq("疾風餘勢：道具效果照常生效", battle.roundPierceMult, 1.5);
+    eq("疾風餘勢：使用次數退還", battle.itemUsesLeft, 1);
+    ok("疾風餘勢：旗標用完即消（只保護下一個）", battle.hasteFreePending === false);
+    // 沒命中 → 正常消耗
+    battle.hasteFreePending = true;
+    Math.random = () => 0.99;
+    useItem(0);
+    Math.random = realRandom;
+    eq("疾風餘勢：沒命中就正常消耗", battle.items.length, 0);
+
+    // 治療：回復 15（每級 +8）；行動值 ≤30% 時翻倍並獲得 10 護盾
+    resetField("slime", 0);
+    run.maxAct = 100;
+    run.act = 50;
+    battle.items = [{ ...makeCard({ type: "func", func: "heal" }) }];
+    useItem(0);
+    eq("治療：回復 15 行動值", run.act, 65);
+    battle.items = [{ ...makeCard({ type: "func", func: "heal" }) }];
+    battle.itemUsesLeft = 1;
+    run.act = 20;   // 20% ≤ 30% → 急救
+    battle.shield = 0;
+    useItem(0);
+    eq("治療：殘血急救回復翻倍（15×2）", run.act, 50);
+    eq("治療：殘血急救附帶 10 護盾", battle.shield, 10);
+    battle.items = [{ ...makeCard({ type: "func", func: "heal", level: 2 }) }];
+    battle.itemUsesLeft = 1;
+    run.act = 50;   // 50% → 一般治療
+    useItem(0);
+    eq("治療：★2 回復 31（15 + 8×2）", run.act, 81);
+
+    setOption("settlement", prevSettle);
+    newRun();
+    await settleAll();
+  }
+
+  /* ===== 21c. v1.3.x UI 整修＋Juice 回歸（測試檔事故重建） ===== */
+  {
+    // 出牌鏡頭怪物縮圖條：renderBattle 後有迷你 3×3 陣型＋怪物名
+    newRun();
+    await settleAll();
+    startBattle("normal");
+    battle.monsterType = "slime";
+    battle.monsterExtraTrait = null;
+    battle.frozenCells = new Set();
+    battle.placedThisRound = 0;
+    renderBattle();
+    const strip = T.byId["monster-strip"];
+    ok("縮圖條：元素存在", strip != null);
+    ok("縮圖條：渲染迷你 3×3 陣型", strip.innerHTML.indexOf("mmini") >= 0);
+    ok("縮圖條：顯示怪物名（史萊姆）", strip.innerHTML.indexOf("史萊姆") >= 0);
+
+    // 戰情側欄：聖物欄隨購買更新
+    run.passives = { hand: 1, recover: 0, shield: 0 };
+    renderBattleSide();
+    ok("側欄：顯示已購聖物", T.byId["side-relic-body"].innerHTML.indexOf("手牌上限 +1") >= 0);
+    run.passives = { hand: 0, recover: 0, shield: 0 };
+    renderBattleSide();
+    ok("側欄：無聖物顯示提示", T.byId["side-relic-body"].innerHTML.indexOf("尚無聖物") >= 0);
+
+    // 戰鬥日誌收折：點按鈕切換開合（mock 的 classList 不吃 HTML 初始屬性，
+    // 「預設 collapsed」改由靜態檢查 index.html 原文驗證）
+    T.byId["log-btn"].dispatch("click");
+    ok("日誌：點按鈕展開", T.byId["log-wrap"].classList.contains("open"));
+    T.byId["log-btn"].dispatch("click");
+    ok("日誌：再點收起", !T.byId["log-wrap"].classList.contains("open"));
+
+    // 機制卡效果徽章（v1.3.5）：數值一眼看清
+    eq("徽章：狂暴 ★0 → ×2", mechBadgeText(makeCard({ type: "mech", mech: "berserk" })), "×2");
+    eq("徽章：狂暴 ★1 → ×3", mechBadgeText(makeCard({ type: "mech", mech: "berserk", level: 1 })), "×3");
+    eq("徽章：增幅 → +3", mechBadgeText(makeCard({ type: "mech", mech: "boost" })), "+3");
+    eq("徽章：聖光祭壇 → 盾60%", mechBadgeText(makeCard({ type: "mech", mech: "altar" })), "盾60%");
+
+    // 跳字分層（v1.3.4）：<15 白字／15~49 big-hit／≥50 big-blast＋!!
+    floatNumber("monster-avatar", "-5", "damage");
+    floatNumber("monster-avatar", "-20", "damage");
+    floatNumber("monster-avatar", "-60", "damage");
+    const floats = T.byId["monster-avatar"].children.filter(c => (c.className || "").indexOf("float-num") >= 0);
+    ok("跳字：普通傷害白字分層", floats.some(c => c.className.indexOf("big-") < 0));
+    ok("跳字：15~49 傷害 big-hit", floats.some(c => c.className.indexOf("big-hit") >= 0));
+    ok("跳字：≥50 傷害 big-blast", floats.some(c => c.className.indexOf("big-blast") >= 0));
+    ok("跳字：核爆字尾 !!", floats.some(c => c.textContent === "-60!!"));
+
+    // 連鎖滿 4 張 → 引爆波（v1.3.2）：四張數字互不相鄰（避開戰地熔合的同值相鄰規則）
+    battle.board = newBoard();
+    battle.roundPierceMult = 1;
+    battle.roundExpose = false;
+    battle.warpActive = false;
+    battle.board[1][1] = makeCard({ type: "mech", mech: "chain" });
+    [[0, 1, 5], [2, 1, 6], [1, 0, 7], [1, 2, 8]].forEach(([r, c, v]) => {
+      const n = makeCard({ type: "number", min: v, max: v });
+      n.value = v;
+      battle.board[r][c] = n;
+    });
+    const rd = calculateDamage(battle.board, { warp: false, warpAdd: 0 });
+    ok("連鎖：滿 4 張產生引爆波", (rd.detonations || []).length >= 1);
+    ok("連鎖：引爆波帶餘震傷害", (rd.detonationDamage || 0) >= 1);
+
+    newRun();
+    await settleAll();
+  }
+
+  /* ===== 21d. 綠卡前期管道（v1.4.x）：25G／層2必上架／三配方／戰地熔合／精英35%／彩虹保底／預告 ===== */
+  {
+    const origRandom = Math.random;
+
+    // 1) 秘術包 25G＋新文案
+    const greenPack = POST_PACKS.find(p => p.kind === "green");
+    eq("綠包：價格 25G", greenPack.price, 25);
+    ok("綠包：描述標明第 2 層起必定上架", greenPack.desc.indexOf("必定上架") >= 0);
+
+    // 2) 第 2 層（layer 1）起 10 連開必定上架；第 1 層維持 50% 機率
+    newRun();
+    await settleAll();
+    run.layer = 1;
+    let alwaysStocked = true;
+    for (let i = 0; i < 10; i++) {
+      openPostShop(0);
+      if (!postShopStock.some(p => p.kind === "green")) { alwaysStocked = false; break; }
+    }
+    ok("綠包：第 2 層商店 10 連開必定上架", alwaysStocked);
+    run.layer = 0;
+    Math.random = () => 0.01;    // rand(100)=1 < 50 → 上架
+    openPostShop(0);
+    ok("綠包：第 1 層低骰隨機上架", postShopStock.some(p => p.kind === "green"));
+    Math.random = () => 0.99;     // rand(100)=99 ≥ 50 → 不上架
+    openPostShop(0);
+    ok("綠包：第 1 層高骰不上架", !postShopStock.some(p => p.kind === "green"));
+    Math.random = origRandom;
+
+    // 3) 三條綠色配方（findMerge 雙向匹配：反序也合得出同一張）
+    const boostC = makeCard({ type: "mech", mech: "boost" });
+    const springC = makeCard({ type: "mech", mech: "spring" });
+    const berserkC = makeCard({ type: "mech", mech: "berserk" });
+    const altarC = makeCard({ type: "mech", mech: "altar" });
+    const chainC = makeCard({ type: "mech", mech: "chain" });
+    const rv = findMerge(boostC, springC);
+    ok("配方：增幅＋生命之泉 → 翡翠藤蔓", rv.ok && rv.card.mech === "verdant");
+    eq("配方：反序也合得出翡翠藤蔓", findMerge(springC, boostC).card.mech, "verdant");
+    eq("配方：狂暴＋聖光祭壇 → 荊棘之心", findMerge(berserkC, altarC).card.mech, "thorn");
+    const rc = findMerge(chainC, boostC);
+    eq("配方：連鎖＋增幅 → 幸運草", rc.card.mech, "clover");
+    ok("配方：幸運草屬配方級（戰地熔合可自動觸發）", rc.kind === "recipe");
+
+    // 4) 戰地熔合實際觸發：增幅＋生命之泉相鄰 → 自動合出翡翠藤蔓，材料永久移除
+    battle.board = newBoard();
+    battle.fieldMergeUsed = false;
+    battle.animating = false;
+    battle.hand = [];
+    const mB = makeCard({ type: "mech", mech: "boost" });
+    const mS = makeCard({ type: "mech", mech: "spring" });
+    run.deck = [mB, mS];
+    battle.board[0][0] = mB;
+    battle.board[0][1] = mS;
+    const beforeF = run.deck.length;
+    const outF = tryFieldMerge();
+    ok("戰地熔合：自動合出翡翠藤蔓", !!outF && outF.mech === "verdant");
+    eq("戰地熔合：兩張材料換一張產物", run.deck.length, beforeF - 1);
+    ok("戰地熔合：產物放回原格", battle.board[0][0] && battle.board[0][0].mech === "verdant");
+
+    // 5) 熔合預告：相鄰放上可熔合組合 → 日誌即時預告；同組合不重複預告
+    battle.board = newBoard();
+    battle.fieldMergeUsed = false;
+    battle.animating = false;
+    battle.hand = [];
+    announcedFusionPairs = new Set();
+    document.getElementById("log").innerHTML = "";
+    const pChain = makeCard({ type: "mech", mech: "chain" });
+    const pBoost = makeCard({ type: "mech", mech: "boost" });
+    placeCardAt(pChain, 0, 0);
+    placeCardAt(pBoost, 0, 1);   // 相鄰 → 預告
+    const logTxt = document.getElementById("log").innerHTML;
+    ok("預告：偵測到可熔合即時預告", logTxt.indexOf("偵測到可熔合") >= 0);
+    ok("預告：講明材料會永久消失", logTxt.indexOf("永久消失") >= 0);
+    previewFieldMerge();
+    eq("預告：同一組合只預告一次",
+      document.getElementById("log").innerHTML.split("偵測到可熔合").length - 1, 1);
+
+    // 6) 精英獎勵整組 35%（buildRewardPool：第 2 層起精英注入 1 張綠卡）
+    run.layer = 1;
+    battle.nodeType = "elite";
+    Math.random = () => 0.001;   // rand(100)=0 < 35 → 注入（綠卡池首＝翡翠藤蔓）
+    let rPool = buildRewardPool();
+    ok("精英獎勵：35% 命中整組含綠卡",
+      rPool.some(t => t.type === "mech" && GREEN_MECHS.includes(t.mech)));
+    Math.random = () => 0.9;     // rand(100)=90 ≥ 35 → 純卡池（無綠）
+    rPool = buildRewardPool();
+    ok("精英獎勵：未命中純卡池", !rPool.some(t => t.type === "mech" && GREEN_MECHS.includes(t.mech)));
+    battle.nodeType = "boss";    // Boss 不注入
+    Math.random = () => 0.001;
+    rPool = buildRewardPool();
+    ok("精英獎勵：Boss 維持純卡池", !rPool.some(t => t.type === "mech" && GREEN_MECHS.includes(t.mech)));
+    battle.nodeType = "elite";
+    run.layer = 0;               // 第 1 層精英不注入
+    rPool = buildRewardPool();
+    ok("精英獎勵：第 1 層精英不注入", !rPool.some(t => t.type === "mech" && GREEN_MECHS.includes(t.mech)));
+    Math.random = origRandom;
+
+    // 7) 彩虹包 50% 保底：命中 → 直接從「綠卡＋融合產物」開出（池首＝翡翠藤蔓）
+    run.layer = 1;
+    postShopStock = POST_PACKS.map(p => p);
+    postShopBought = new Set();
+    run.gold = 100;
+    Math.random = () => 0.001;   // 保底命中
+    buyPostPack(POST_PACKS.find(p => p.kind === "rainbow"));
+    const gotRain = run.deck[run.deck.length - 1];
+    ok("彩虹包：保底命中開出綠卡或融合產物",
+      gotRain.type === "mech" &&
+      (GREEN_MECHS.includes(gotRain.mech) || FUSION_RECIPES.some(r => r.out.mech === gotRain.mech)));
+    eq("彩虹包：保底命中開池首翡翠藤蔓", gotRain.mech, "verdant");
+    // 未命中（rand=99 ≥ 50）→ 走全池（全池最後一項＝最後融合產物，非保底池首）
+    postShopStock = POST_PACKS.map(p => p);
+    postShopBought = new Set();
+    run.gold = 100;
+    Math.random = () => 0.999;
+    buyPostPack(POST_PACKS.find(p => p.kind === "rainbow"));
+    const gotRain2 = run.deck[run.deck.length - 1];
+    ok("彩虹包：未命中走全池（非保底池首）", gotRain2.mech !== "verdant");
+    Math.random = origRandom;
+
+    newRun();
+    await settleAll();
+  }
+
+  /* ===== 21e. 結算 DOM 修復（v1.4.3）：鎖定／局部重繪／特效清場 ===== */
+  {
+    // 1) 結算鎖：setResolving 切換 #battle-view 的 .is-resolving
+    const bvEl = document.getElementById("battle-view");
+    setResolving(true);
+    ok("結算鎖：開啟後 #battle-view 帶 .is-resolving", bvEl.classList.contains("is-resolving"));
+    setResolving(false);
+    ok("結算鎖：關閉後 .is-resolving 移除", !bvEl.classList.contains("is-resolving"));
+    setResolving(true); setResolving(false);   // 重複開關不報錯
+    ok("結算鎖：重複開關不炸", !bvEl.classList.contains("is-resolving"));
+
+    // 2) 戰地熔合局部重繪：髒區（熔合格＋八鄰域）外的格子 DOM 節點必須原樣存活
+    battle.board = newBoard();
+    battle.fieldMergeUsed = false;
+    battle.animating = false;
+    battle.hand = [];
+    battle.selectedHandIndex = -1;
+    const fB = makeCard({ type: "mech", mech: "boost" });
+    const fS = makeCard({ type: "mech", mech: "spring" });
+    run.deck = [fB, fS];
+    battle.board[0][0] = fB;
+    battle.board[0][1] = fS;
+    renderBattle();
+    const bEl = document.getElementById("board");
+    eq("局部重繪：重繪前棋盤 16 格", bEl.children.length, 16);
+    const sentinel = bEl.children[15];   // (3,3)：熔合髒區（列 0~1 × 行 0~2）之外的遠格
+    sentinel.setAttribute("data-qa", "keep");
+    const outM = tryFieldMerge();
+    ok("局部重繪：熔合照常合出翡翠藤蔓", !!outM && outM.mech === "verdant");
+    ok("局部重繪：遠格哨兵 DOM 未被銷毀（同一節點）", bEl.children[15] === sentinel);
+    eq("局部重繪：遠格哨兵標記保留", bEl.children[15].getAttribute("data-qa"), "keep");
+    eq("局部重繪：棋盤總格數仍 16", bEl.children.length, 16);
+    const prodCell = bEl.children[0];   // (0,0)＝產物錨點
+    ok("局部重繪：產物格重建為綠色機制卡",
+      String(prodCell.className).indexOf("green") >= 0 && String(prodCell.className).indexOf("mech") >= 0);
+    ok("局部重繪：產物格描述含卡名",
+      String(prodCell.getAttribute("data-desc")).indexOf(cardName(outM)) >= 0);
+    ok("局部重繪：材料格 (0,1) 重建為空格",
+      String(bEl.children[1].className).indexOf("filled") < 0);
+
+    // 3) 特效清場：殘留光球／跳字／衝擊波／火花 → clearBattleFx 全清
+    const fakeOrb = document.createElement("div");
+    fakeOrb.className = "energy-orb";
+    document.body.appendChild(fakeOrb);
+    const fakeNum = document.createElement("span");
+    fakeNum.className = "float-num damage";
+    document.getElementById("monster-avatar").appendChild(fakeNum);
+    const fakeWave = document.createElement("div");
+    fakeWave.className = "fx-wave";
+    bEl.appendChild(fakeWave);   // 掛在棋盤尾：真實路徑 fx-wave 也是 board 的子節點
+    const fakeSpark = document.createElement("span");
+    fakeSpark.className = "hit-spark";
+    document.getElementById("player-avatar").appendChild(fakeSpark);
+    const fakeGhost = document.createElement("div");
+    fakeGhost.className = "drag-ghost";
+    document.body.appendChild(fakeGhost);
+    clearBattleFx();
+    ok("特效清場：能量光球已移除",
+      !document.body.children.some(k => String(k.className).indexOf("energy-orb") >= 0));
+    ok("特效清場：拖曳殘影已移除",
+      !document.body.children.some(k => String(k.className).indexOf("drag-ghost") >= 0));
+    ok("特效清場：傷害跳字已移除",
+      !document.getElementById("monster-avatar").children.some(k => String(k.className).indexOf("float-num") >= 0));
+    ok("特效清場：火花已移除",
+      !document.getElementById("player-avatar").children.some(k => String(k.className).indexOf("hit-spark") >= 0));
+    ok("特效清場：棋盤衝擊波已移除",
+      !bEl.children.some(k => String(k.className).indexOf("fx-wave") >= 0));
+    eq("特效清場：棋盤清完後回到 16 格", bEl.children.length, 16);
+
+    // 4) 還原全新一局，不污染後續區段
+    newRun();
+    await settleAll();
   }
 
   /* ===== 22. 選項：傷害呈現／結算方式 ===== */
@@ -1778,7 +2216,7 @@ const TEST_CODE = `
     // 面板：4 + 3 個按鈕、可開關
     loadOptions();
     const host = document.getElementById("opt-groups");
-    eq("選項面板：三個分類", host.children.length, 3);
+    eq("選項面板：四個分類", host.children.length, 4);
     eq("選項面板：字體大小 3 個選項", host.children[0].children[1].children.length, 3);
     eq("選項面板：傷害呈現 4 個選項", host.children[1].children[1].children.length, 4);
     eq("選項面板：結算方式 3 個選項", host.children[2].children[1].children.length, 3);
@@ -1798,6 +2236,39 @@ const TEST_CODE = `
     setOption("fontScale", "md");   // 還原預設
     fitScale();
     eq("字體：還原中 → 放大上限 2 倍", lastScale, 2);
+
+    // 字體大小 → <html data-font-size>（--font-scale 的數值由 CSS 的屬性表提供）
+    {
+      const root = document.documentElement;
+      setOption("fontScale", "lg");
+      eq("字體：<html data-font-size> 同步為 lg", root.getAttribute("data-font-size"), "lg");
+      setOption("fontScale", "sm");
+      eq("字體：切小 → data-font-size=sm", root.getAttribute("data-font-size"), "sm");
+      setOption("fontScale", "md");
+      eq("字體：切回中 → data-font-size=md", root.getAttribute("data-font-size"), "md");
+      ok("字體：數值不重複定義在 JS（--font-scale 交給 CSS 屬性表）",
+        typeof FONT_TEXT_FACTORS === "undefined");
+    }
+
+    // 字體大小持久化：寫入 localStorage，重新載入後沿用並重新套用到 <html>
+    {
+      const store = {};
+      globalThis.localStorage = {
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => { store[k] = String(v); },
+        removeItem: (k) => { delete store[k]; },
+      };
+      setOption("fontScale", "lg");
+      ok("字體：設定寫進 localStorage",
+        JSON.parse(store[OPTIONS_KEY] || "{}").fontScale === "lg");
+      // 模擬重新整理：記憶體裡的偏好被清掉，loadOptions() 從存檔讀回來
+      OPTIONS.fontScale = "sm";
+      loadOptions();
+      eq("字體：重新載入後沿用存檔（大）", OPTIONS.fontScale, "lg");
+      eq("字體：載入後立刻套用到 <html>", document.documentElement.getAttribute("data-font-size"), "lg");
+      delete globalThis.localStorage;
+      setOption("fontScale", "md");   // 還原預設
+    }
     // 視窗塞不下時：以塞得進視窗為準，介面絕不超出視窗（完整顯示）
     {
       const appEl = document.getElementById("app");
@@ -1827,7 +2298,7 @@ const TEST_CODE = `
     battle.board = newBoard();
     battle.hand = [];
     battle.items = [];
-    battle.roundBonus = 0;
+    battle.roundPierceMult = 1;
     const n5 = makeCard({ type: "number", min: 5, max: 5 });
     n5.value = 5;
     battle.hand.push(n5);
@@ -1856,7 +2327,7 @@ const TEST_CODE = `
     battle.board[0][0] = a;
     battle.board[0][1] = b;
     battle.hand = [];
-    battle.roundBonus = 0;
+    battle.roundPierceMult = 1;
     const hpBefore = battle.monsterHp = battle.monsterMaxHp;
     setOption("settlement", "single");
     await confirmAttack();
@@ -1877,7 +2348,7 @@ const TEST_CODE = `
     await confirmAttack();
     const elapsed = Date.now() - t0;
     eq("結算：快速模式傷害正確", battle.monsterHp, 26);
-    ok("結算：快速模式明顯比 2 秒上限快（" + elapsed + "ms）", elapsed < 1200);
+    ok("結算：快速模式明顯比預設逐張快（" + elapsed + "ms）", elapsed < 1200);
 
     // 收尾：回到預設
     setOption("settlement", "perCard");
@@ -1977,7 +2448,7 @@ const TEST_CODE = `
     battle.board[0][1] = d2;
     battle.monsterType = "slime";
     battle.monsterHp = battle.monsterMaxHp = 60;
-    battle.roundBonus = 0;
+    battle.roundPierceMult = 1;
     battle.gameOver = false;
     battle.active = true;
     setOption("settlement", "perCard");
@@ -2089,6 +2560,386 @@ const TEST_CODE = `
     battle.gameOver = true;
     newRun();
     await settleAll();
+  }
+
+  /* ===== 30. 英文語言包（i18n）：獨立檔案、可切換、可刪除 ===== */
+  {
+    ok("i18n：語言包已載入（js/lang-en.js）", typeof LANG_EN === "object" && !!LANG_EN.ui && !!LANG_EN.data);
+    ok("i18n：預設語言＝中文", OPTIONS.lang === "zh" && I18N.lang === "zh");
+
+    // 字典完整性：所有遊戲元素都有英文
+    eq("i18n：機制卡英文全到齊", Object.keys(MECHANISMS).filter(k => !(LANG_EN.data.cards[k] && LANG_EN.data.cards[k].name)).length, 0);
+    eq("i18n：功能卡英文全到齊", Object.keys(FUNC_CARDS).filter(k => !(LANG_EN.data.funcs[k] && LANG_EN.data.funcs[k].name)).length, 0);
+    eq("i18n：特殊骰英文全到齊", Object.keys(DICE_TRAITS).filter(k => !(LANG_EN.data.dice[k] && LANG_EN.data.dice[k].name)).length, 0);
+    eq("i18n：怪物英文全到齊", Object.keys(MONSTER_TYPES).filter(k => !(LANG_EN.data.monsters[k] && LANG_EN.data.monsters[k].name)).length, 0);
+    eq("i18n：節點英文全到齊", Object.keys(NODE_NAMES).filter(k => !LANG_EN.data.nodes[k]).length, 0);
+    eq("i18n：卡包英文全到齊", POST_PACKS.filter(p => !(LANG_EN.data.packs[p.kind] && LANG_EN.data.packs[p.kind].name)).length, 0);
+
+    // 切到英文：資料層立即生效、DOM 文字跟著翻
+    setOption("lang", "en");
+    eq("i18n：切到英文（OPTIONS.lang）", OPTIONS.lang, "en");
+    // 字串與模板翻譯（英文模式下才啟用）
+    eq("i18n：靜態字串翻譯", I18N.t("確認攻擊"), "Confirm Attack");
+    eq("i18n：動態模板：回合", I18N.t("第 3 回合"), "Turn 3");
+    eq("i18n：動態模板：怪物意圖", I18N.t("下回合: 攻擊 2"), "Next turn: Attack 2");
+    eq("i18n：動態模板：行動點", I18N.t("行動點：2 / 2"), "Action Points: 2 / 2");
+    eq("i18n：查無字串時維持原文", I18N.t("不存在的句子"), "不存在的句子");
+    eq("i18n：機制卡名稱變英文", MECHANISMS.berserk.name, "Berserk");
+    ok("i18n：機制卡描述變英文", MECHANISMS.overclock.desc.indexOf("×2.4") >= 0 && MECHANISMS.overclock.desc.indexOf("Adjacent") >= 0);
+    eq("i18n：功能卡名稱變英文", FUNC_CARDS.heal.name, "Heal");
+    eq("i18n：骰子名稱變英文", DICE_TRAITS.twin.name, "Twin Die");
+    eq("i18n：怪物名稱變英文", MONSTER_TYPES.frost.name, "Frost Mage");
+    eq("i18n：節點名稱變英文", NODE_NAMES.battle, "Battle");
+    const spanEl = __test.makeEl("span");
+    spanEl.textContent = "開始遊戲";
+    const titleScreen = document.getElementById("screen-title");
+    titleScreen.appendChild(spanEl);
+    I18N.apply(titleScreen);
+    eq("i18n：DOM 文字節點翻譯", spanEl.textContent, "Start Game");
+    spanEl.remove();
+
+    // 切回中文：資料層完整還原
+    setOption("lang", "zh");
+    eq("i18n：切回中文（OPTIONS.lang）", OPTIONS.lang, "zh");
+    eq("i18n：機制卡名稱還原", MECHANISMS.berserk.name, "狂暴");
+    eq("i18n：功能卡名稱還原", FUNC_CARDS.heal.name, "治療");
+    eq("i18n：骰子名稱還原", DICE_TRAITS.twin.name, "雙子骰");
+    eq("i18n：怪物名稱還原", MONSTER_TYPES.frost.name, "冰霜法師");
+    eq("i18n：節點名稱還原", NODE_NAMES.battle, "戰鬥");
+  }
+
+  /* ===== v1.4.0 局內聖物／平衡調整／熔合即時預覽 ===== */
+  {
+    // 聖物表結構與上限
+    eq("聖物：首批 6 個", Object.keys(RELICS).length, 6);
+    eq("聖物：單局上限 5 個", MAX_RELICS, 5);
+    run.relics = [];
+    ok("聖物：給予成功", grantRelic("adrenaline") === true);
+    ok("聖物：不重複給予", grantRelic("adrenaline") === false);
+    ["vampire_clock", "crucible", "supercoil", "fuse"].forEach(id => grantRelic(id));
+    eq("聖物：上限內可持有 5 個", run.relics.length, 5);
+    ok("聖物：超過上限不再給予", grantRelic("ice_hammer") === false);
+    ok("聖物：全持有時不掉落", randomRelicDrop() === null);
+
+    // 不穩定骰：奇數變 1 並補償抽 1 張；偶數 ×1.5 不變
+    const chaosOdd = newBoard();
+    chaosOdd[0][0] = { type: "number", min: 1, max: 6, value: 3, dice: "chaos", level: 0 };
+    const oddRes = calculateDamage(chaosOdd);
+    eq("不穩定骰：奇數變 1（不再歸零）", oddRes.numbers[0].value, 1);
+    eq("不穩定骰：奇數補償抽 1 張", oddRes.chaosLucky, 1);
+    const chaosEven = newBoard();
+    chaosEven[0][0] = { type: "number", min: 1, max: 6, value: 4, dice: "chaos", level: 0 };
+    const evenRes = calculateDamage(chaosEven);
+    eq("不穩定骰：偶數 ×1.5", evenRes.numbers[0].value, 6);
+    eq("不穩定骰：偶數不補償", evenRes.chaosLucky, 0);
+
+    // 吸血鬼懷錶：結算後回復總傷害 10% 行動值
+    run.relics = ["vampire_clock"];
+    run.act = 10; run.maxAct = 50;
+    relicsOnDamagePhase({ total: 30, mechs: [] });
+    eq("吸血鬼懷錶：回復總傷害 10% 行動值", run.act, 13);
+
+    // 超導線圈：場上每張機制卡追加 2 傷害
+    run.relics = ["supercoil"];
+    const coilRes = { total: 10, mechs: [{}, {}] };
+    relicsOnDamagePhase(coilRes);
+    eq("超導線圈：每張機制卡追加 2 傷害", coilRes.total, 14);
+    eq("超導線圈：標記本次追加量", coilRes.relicSupercoil, 4);
+
+    // 破冰重錘：回合開始清空凍結格
+    run.relics = ["ice_hammer"];
+    battle.board = newBoard();
+    battle.hand = [];
+    battle.frozenCells = new Set(["1,1", "2,2"]);
+    relicsOnTurnStart();
+    eq("破冰重錘：凍結格全清", battle.frozenCells.size, 0);
+
+    // 腎上腺素注射器：被打中抽 1 張（每回合限 1 次）
+    run.relics = ["adrenaline"];
+    battle.relicAdrenalineUsed = false;
+    battle.hand = [];
+    battle.discardPile = [];
+    battle.drawPile = [
+      makeCard({ type: "number", min: 1, max: 6 }),
+      makeCard({ type: "number", min: 2, max: 8 }),
+    ];
+    relicsOnTakeDamage({ amount: 5 });
+    eq("腎上腺素：被打中抽 1 張", battle.hand.length, 1);
+    relicsOnTakeDamage({ amount: 5 });
+    eq("腎上腺素：每回合限 1 次", battle.hand.length, 1);
+
+    // 煉金術士坩堝：融合成功 +8 金幣
+    run.relics = ["crucible"];
+    run.gold = 0;
+    relicsOnFusionSuccess();
+    eq("煉金坩堝：融合成功 +8 金幣", run.gold, 8);
+
+    // 過載保險絲：結算不收集冷卻；抽牌也不減半（無保險絲時照常）
+    run.relics = ["fuse"];
+    const fuseBoard = newBoard();
+    fuseBoard[1][1] = { type: "mech", mech: "overclock", level: 0 };
+    fuseBoard[0][0] = { type: "number", min: 4, max: 8, value: 6, level: 0, uid: 999 };
+    eq("過載保險絲：結算不收集冷卻", calculateDamage(fuseBoard).chill.length, 0);
+    battle.chilledUids = new Set([999]);
+    battle.hand = []; battle.discardPile = [];
+    battle.drawPile = [{ type: "number", min: 4, max: 8, value: 6, level: 0, uid: 999 }];
+    drawCards(1);
+    ok("過載保險絲：抽牌不受冷卻影響", battle.chilledUids.has(999) === true);
+    run.relics = [];
+    eq("過載（無保險絲）：收集冷卻", calculateDamage(fuseBoard).chill.length, 1);
+    battle.chilledUids = new Set([998]);
+    battle.hand = []; battle.discardPile = [];
+    battle.drawPile = [{ type: "number", min: 6, max: 6, value: 6, level: 0, uid: 998 }];
+    drawCards(1);
+    eq("過載（無保險絲）：抽牌減半", battle.hand[0].value, 3);
+    ok("過載（無保險絲）：冷卻被消耗", battle.chilledUids.has(998) === false);
+
+    // 不穩定骰補償：落空計入 pending，回合結束重抽後補抽（結算當下抽會被立刻丟棄）
+    battle.chaosDrawPending = 2;
+    battle.hand = []; battle.discardPile = [];
+    battle.drawPile = [
+      makeCard({ type: "number", min: 1, max: 6 }),
+      makeCard({ type: "number", min: 2, max: 8 }),
+    ];
+    consumeChaosDrawPending();
+    eq("不穩定骰：補償多抽 2 張", battle.hand.length, 2);
+    eq("不穩定骰：補償後 pending 歸零", battle.chaosDrawPending, 0);
+
+    // 蓄力骰：被打中蓄能層數 -1（最低 0），數值保留
+    run.relics = [];
+    battle.hand = [makeCard({ type: "number", min: 4, max: 8, dice: "charge" })];
+    battle.hand[0].chargeRounds = 2;
+    battle.hand[0].primed = true;
+    battle.hand[0].value = 15;
+    resetChargedDiceOnHurt();
+    eq("蓄力骰：被打中蓄能 2→1", battle.hand[0].chargeRounds, 1);
+    ok("蓄力骰：數值保留不歸零", battle.hand[0].value === 15);
+    ok("蓄力骰：過載解除（2 層才過載）", battle.hand[0].primed === false);
+    battle.hand[0].chargeRounds = 1;
+    battle.hand[0].primed = false;
+    resetChargedDiceOnHurt();
+    eq("蓄力骰：蓄能最低 0", battle.hand[0].chargeRounds, 0);
+
+    // 聖物掉落：精英／BOSS 勝利給 1 個，普通戰不給
+    run.relics = [];
+    const dropped = relicsOnBattleWin("elite");
+    ok("聖物：精英勝利掉落 1 個", typeof dropped === "string" && run.relics.length === 1);
+    ok("聖物：普通戰不掉落", relicsOnBattleWin("normal") === null && run.relics.length === 1);
+
+    // 側欄渲染：聖物列顯示＋Tooltip（title 屬性）
+    run.relics = ["adrenaline"];
+    run.passives = { hand: 0, recover: 0, shield: 0 };
+    renderBattleSide();
+    const relicHtml = T.byId["side-relic-body"].innerHTML;
+    ok("側欄：聖物顯示在欄位", relicHtml.indexOf("腎上腺素注射器") >= 0);
+    ok("側欄：聖物列有 Tooltip（title＋效果說明）",
+      relicHtml.indexOf("title=") >= 0 && relicHtml.indexOf("受到怪物攻擊後") >= 0);
+
+    // 熔合即時預覽：選主材料後掃過副材料 → 懸浮預覽；點擊後轉正式面板
+    run.relics = [];
+    newRun();
+    deckBusy = false;
+    run.deck = [
+      makeCard({ type: "number", min: 1, max: 6 }),
+      makeCard({ type: "number", min: 2, max: 8 }),
+    ];
+    run.deckScreenMode = "rest-merge";
+    deckPickIndex = -1;
+    renderDeckList();
+    deckCardClick(0);   // 選主材料（第一張）
+    const secondCard = document.getElementById("deck-list").children[1].firstChild;
+    secondCard.dispatch("mouseenter");   // 點第二張「前」即時預覽產物
+    ok("熔合：即時預覽面板出現（點第二張前）", mergeHoverEl != null);
+    ok("熔合：即時預覽不含確認按鈕", mergeHoverEl.children.every(c => c.className !== "mp-btns"));
+    ok("熔合：即時預覽顯示產物卡", mergeHoverEl.children.some(c => c.className === "mp-row"));
+    secondCard.dispatch("mouseleave");
+    ok("熔合：移開滑鼠收起即時預覽", mergeHoverEl === null);
+    deckCardClick(1);   // 點下副材料 → 正式預覽（含確認／交換順序）
+    ok("熔合：點副材料後轉正式預覽面板", mergePreviewEl != null);
+    ok("熔合：正式面板有確認按鈕", mergePreviewEl.children.some(c => c.className === "mp-btns"));
+    if (mergePreviewEl && mergePreviewEl.remove) mergePreviewEl.remove();
+    mergePreviewEl = null;
+    run.deckScreenMode = null;
+    deckPickIndex = -1;
+  }
+
+  /* ===== v1.4.2 結算時序硬化：連點／戰地熔合連鎖／提前擊殺／快速模式 ===== */
+  {
+    const savedStep = CONFIG.animStepMs, savedHit = CONFIG.animHitMs;
+    CONFIG.animStepMs = 1; CONFIG.animHitMs = 1;
+    OPTIONS.settlement = "perCard";
+
+    // ── 單元：orbBarrage 跳過無效格子時，onLand 索引不錯位 ──
+    {
+      const shots = [
+        { el: __test.makeEl("div"), label: 11 },
+        { el: null, label: 99 },   // el 為 null → 應被安全跳過，不落地也不炸
+        { el: __test.makeEl("div"), label: 22 },
+      ];
+      const landed = [];
+      await orbBarrage(shots, T.byId["monster-avatar"], {
+        duration: 5, stagger: 5,
+        onLand: (i) => landed.push(shots[i].label),
+      });
+      eq("時序：無效格彈道安全跳過（只落地 2 顆）", landed.length, 2);
+      ok("時序：onLand 拿原始索引（跳過不錯位）", landed[0] === 11 && landed[1] === 22);
+    }
+
+    // ── 情境 1：連點確認攻擊 → 只結算一次、回合結束棋盤無殘留 ──
+    newRun();
+    startBattle("normal");
+    await settleAll(4000);
+    battle.monsterType = "slime";
+    battle.monsterExtraTrait = null;
+    battle.monsterMaxHp = 999; battle.monsterHp = 999;
+    battle.monsterDmg = 1;
+    run.act = 50; run.maxAct = 50;
+    battle.hand = []; battle.discardPile = []; battle.drawPile = [];
+    battle.board = newBoard();
+    battle.board[0][0] = { type: "number", min: 5, max: 5, value: 5, level: 0, uid: uidSeq++ };
+    battle.board[0][1] = { type: "number", min: 6, max: 6, value: 6, level: 0, uid: uidSeq++ };
+    battle.board[1][0] = { type: "mech", mech: "boost", level: 0 };
+    renderBattle();
+    const expectOnce = calculateDamage(battle.board, { warp: false, warpAdd: 0 });
+    const roundBefore = battle.round;
+    const genBefore = battle.animGen;
+    confirmAttack();   // 不 await：模擬連點
+    confirmAttack();
+    await settleAll(6000);
+    eq("連點：只消耗一個回合", battle.round, roundBefore + 1);
+    eq("連點：傷害只結算一次", battle.monsterHp, 999 - expectOnce.total);
+    ok("連點：結算鎖已解除", battle.animating === false);
+    ok("連點：回合結束棋盤清空無殘留", battle.board.flat().every(c => c === null));
+    ok("連點：結算遞增動畫世代", battle.animGen > genBefore);
+
+    // ── 情境 2：戰地熔合後接續多段連鎖結算 ──
+    battle.monsterMaxHp = 999; battle.monsterHp = 999;
+    battle.monsterDmg = 1;
+    run.act = 50;
+    battle.hand = []; battle.discardPile = []; battle.drawPile = [];
+    battle.board = newBoard();
+    battle.board[0][0] = { type: "number", min: 1, max: 6, value: 3, level: 0, uid: uidSeq++ };
+    battle.board[0][1] = { type: "number", min: 2, max: 8, value: 6, level: 0, uid: uidSeq++ };
+    battle.board[2][1] = { type: "mech", mech: "chain", level: 0 };
+    battle.board[1][0] = { type: "number", min: 2, max: 2, value: 2, level: 0, uid: uidSeq++ };
+    battle.board[1][1] = { type: "number", min: 2, max: 2, value: 2, level: 0, uid: uidSeq++ };
+    battle.board[1][2] = { type: "number", min: 2, max: 2, value: 2, level: 0, uid: uidSeq++ };
+    battle.board[2][0] = { type: "number", min: 2, max: 2, value: 2, level: 0, uid: uidSeq++ };
+    renderBattle();
+    await confirmAttack();
+    await settleAll(6000);
+    ok("熔合+連鎖：戰地熔合有發生", T.byId["log"].innerHTML.indexOf("戰地熔合") >= 0);
+    ok("熔合+連鎖：產物（精準骰）進牌組", run.deck.some(c => c.dice === "precise"));
+    ok("熔合+連鎖：多段引爆波有結算", T.byId["log"].innerHTML.indexOf("引爆") >= 0);
+    ok("熔合+連鎖：總傷害落地（含餘震）", battle.monsterHp < 970);
+    ok("熔合+連鎖：回合結束棋盤無殘留", battle.board.flat().every(c => c === null));
+
+    // ── 情境 3：結算中途提前擊殺（彈道未播完 → 死亡演出 → 商店） ──
+    battle.monsterType = "slime";
+    battle.monsterMaxHp = 5; battle.monsterHp = 5;   // 第一顆彈道 9 點就打死
+    battle.monsterDmg = 1;
+    run.act = 50;
+    battle.hand = []; battle.discardPile = []; battle.drawPile = [];
+    battle.board = newBoard();
+    battle.board[0][0] = { type: "number", min: 9, max: 9, value: 9, level: 0, uid: uidSeq++ };
+    battle.board[0][1] = { type: "number", min: 8, max: 8, value: 8, level: 0, uid: uidSeq++ };
+    battle.board[0][2] = { type: "number", min: 7, max: 7, value: 7, level: 0, uid: uidSeq++ };
+    battle.board[1][0] = { type: "number", min: 6, max: 6, value: 6, level: 0, uid: uidSeq++ };
+    battle.board[1][1] = { type: "mech", mech: "chain", level: 0 };   // 周圍湊滿 → 餘震排在後段
+    renderBattle();
+    await confirmAttack();
+    await settleAll(6000);
+    eq("提前擊殺：怪物 HP 歸零", battle.monsterHp, 0);
+    ok("提前擊殺：戰鬥結束", battle.active === false && battle.gameOver === true);
+    ok("提前擊殺：普通戰開啟戰後商店", !T.byId["post-shop"].classList.contains("hidden"));
+    // 飛快開下一場（模擬秒買秒開）：殘留計時器不得回頭改新怪物／新棋盤
+    startBattle("normal");
+    const freshHp = battle.monsterHp;
+    await sleepMs(200);   // 給所有殘留 setTimeout 機會發作
+    ok("提前擊殺：殘留計時器不影響新戰鬥血量", battle.monsterHp === freshHp);
+    ok("提前擊殺：新場棋盤乾淨無殘留", battle.board.flat().every(c => c === null));
+
+    // ── 情境 4：快速結算模式（跳過邏輯）同樣乾淨收尾 ──
+    battle.monsterType = "slime";        // 固定怪物：隨機抽到石像鬼（每張 -3）會讓期望值飄
+    battle.monsterExtraTrait = null;
+    battle.monsterMaxHp = 999; battle.monsterHp = 999;
+    battle.monsterDmg = 1;
+    run.act = 50;
+    battle.hand = []; battle.discardPile = []; battle.drawPile = [];
+    battle.board = newBoard();
+    battle.board[0][0] = { type: "number", min: 5, max: 5, value: 5, level: 0, uid: uidSeq++ };
+    renderBattle();
+    OPTIONS.settlement = "quick";
+    await confirmAttack();
+    await settleAll(4000);
+    eq("快速模式：傷害一次落地", battle.monsterHp, 994);
+    ok("快速模式：回合結束棋盤清空", battle.board.flat().every(c => c === null));
+    ok("快速模式：結算鎖已解除", battle.animating === false);
+
+    OPTIONS.settlement = "perCard";   // 還原預設
+    CONFIG.animStepMs = savedStep; CONFIG.animHitMs = savedHit;
+  }
+
+  /* ===== v1.4.x 結算狀態分離／回合歸零（AI 2） ===== */
+  {
+    // ① 結算中棋盤歸結算管線所有：placeCardAt 直接拒收
+    startBattle("normal");
+    battle.monsterType = "slime";
+    battle.monsterExtraTrait = null;
+    battle.monsterMaxHp = 9999; battle.monsterHp = 9999; battle.monsterDmg = 1;
+    run.act = 50;
+    battle.hand = []; battle.discardPile = []; battle.drawPile = [];
+    battle.board = newBoard();
+    renderBattle();
+    eq("新戰鬥結算狀態為 PLANNING", battle.phase, "PLANNING");
+    battle.phase = "SETTLING";
+    const probe = { type: "number", min: 2, max: 2, value: 2, level: 0, uid: uidSeq++ };
+    placeCardAt(probe, 3, 3);
+    ok("結算中 placeCardAt 拒收（棋盤不被改動）", !battle.board.flat().some(c => c && c.uid === probe.uid));
+    battle.phase = "PLANNING";
+
+    // ② 連點確認攻擊／切鏡頭：同一時間只允許一條結算管線
+    battle.board[0][0] = { type: "number", min: 5, max: 5, value: 5, level: 0, uid: uidSeq++ };
+    renderBattle();
+    const roundBefore = battle.round;
+    await Promise.all([confirmAttack(), confirmAttack()]);
+    await settleAll(4000);
+    eq("連點確認攻擊只結算一次", battle.round - roundBefore, 1);
+    ok("回合結束後結算鎖解除", battle.phase === "PLANNING" && battle.animating === false);
+
+    // ③ 回合結束：多格卡只進棄牌堆 1 次、臨時卡與吞噬卡不回流、凍結格清空
+    const multiKeys = Object.keys(MECHANISMS).filter(k => {
+      const d = MECHANISMS[k];
+      return ((d.w || 1) > 1 || (d.h || 1) > 1) && !(d.req && d.req.cost);
+    });
+    const bigKey = multiKeys[0] || "chain";
+    startBattle("normal");
+    battle.monsterType = "slime";
+    battle.monsterExtraTrait = null;
+    battle.monsterMaxHp = 99999; battle.monsterHp = 99999; battle.monsterDmg = 1;
+    run.act = 50;
+    battle.hand = []; battle.discardPile = []; battle.drawPile = [];
+    battle.board = newBoard();
+    const big = { type: "mech", mech: bigKey, level: 0, uid: uidSeq++ };
+    placeCardAt(big, 0, 0);
+    const tmpCard = { type: "number", min: 6, max: 6, value: 6, level: 0, temp: true, uid: uidSeq++ };
+    placeCardAt(tmpCard, 2, 3);
+    const eaten = { type: "number", min: 4, max: 4, value: 4, level: 0, uid: uidSeq++ };
+    placeCardAt(eaten, 3, 1);
+    eaten.devoured = true;          // 模擬吞噬者已永久移除
+    battle.frozenCells.add("3,3");
+    renderBattle();
+    await confirmAttack();
+    await settleAll(4000);
+    // 回合結束會把棄牌堆重洗回抽牌堆，所以三堆一起算「回流張數」
+    const countUid = (uid) => battle.discardPile.concat(battle.drawPile, battle.hand)
+      .filter(c => c && c.uid === uid).length;
+    eq("多格卡回合結束只回流 1 張（副格不重複入堆）", countUid(big.uid), 1);
+    eq("臨時複製卡不回流牌組", countUid(tmpCard.uid), 0);
+    eq("吞噬卡不回流牌組", countUid(eaten.uid), 0);
+    ok("回合結束棋盤全空（含多格副格）", battle.board.flat().every(c => c === null));
+    eq("回合結束凍結格清空", battle.frozenCells.size, 0);
+    ok("新回合結算鎖狀態乾淨", battle.phase === "PLANNING" && battle.animating === false);
   }
 
   return results;
@@ -2234,9 +3085,12 @@ const TEST_CODE = `
     if (gone) pass++; else { fail++; console.log("  FAIL  休息點治療（回血）按鈕已移除"); }
   }
   // 戰鬥中窗外不再停住：背景大樓在戰鬥中照樣滾動
+  // 戰鬥中窗外不再停住：背景大樓在戰鬥中照樣滾動
+  // （v1.3.4 例外：#battle-view.hitstop 微頓幀允許瞬時暫停 CSS 動畫）
   {
+    const pausedHits = css.match(/[\s\S]{0,90}animation-play-state:\s*paused/g) || [];
     const gone = css.indexOf("#bg-lift.stopped .lift-far") < 0 &&
-      css.indexOf("animation-play-state: paused") < 0;
+      pausedHits.every(s => s.indexOf("hitstop") >= 0);
     staticChecks.push([gone, "戰鬥中背景持續滾動（不再停住）"]);
     if (gone) pass++; else { fail++; console.log("  FAIL  戰鬥中背景持續滾動（不再停住）"); }
   }
@@ -2258,6 +3112,16 @@ const TEST_CODE = `
   const battleUiSrc = fs.readFileSync(path.join(ROOT, "js/battle-ui.js"), "utf8");
   const mapSrc = fs.readFileSync(path.join(ROOT, "js/map.js"), "utf8");
   const tutorialSrc = fs.readFileSync(path.join(ROOT, "js/tutorial.js"), "utf8");
+  const bfSrc = fs.readFileSync(path.join(ROOT, "js/battle-flow.js"), "utf8");
+  const fxSrc = fs.readFileSync(path.join(ROOT, "js/fx.js"), "utf8");
+  const cardsSrc = fs.readFileSync(path.join(ROOT, "js/cards.js"), "utf8");
+  const configSrc = fs.readFileSync(path.join(ROOT, "js/config.js"), "utf8");
+  const screensSrc = fs.readFileSync(path.join(ROOT, "js/screens.js"), "utf8");
+  const stateSrc = fs.readFileSync(path.join(ROOT, "js/state.js"), "utf8");
+  const dragSrc = fs.readFileSync(path.join(ROOT, "js/drag.js"), "utf8");
+  const audioSrc = fs.readFileSync(path.join(ROOT, "js/audio.js"), "utf8");
+  const mainSrc = fs.readFileSync(path.join(ROOT, "js/main.js"), "utf8");
+  const battleSrc = fs.readFileSync(path.join(ROOT, "js/battle.js"), "utf8");
   const jsChecks = [
     [battleUiSrc.indexOf("fitScale") < 0, "js/battle-ui.js 重繪時不再呼叫 fitScale"],
     [mapSrc.indexOf("function scheduleFitScale") >= 0, "js/map.js 有 scheduleFitScale"],
@@ -2272,6 +3136,210 @@ const TEST_CODE = `
     ["block,crit,defeat,hit,hurt,inn,mystery,pickup,place,putdown,round,slay,start,victory".split(",")
       .every(k => fs.existsSync(path.join(ROOT, "assets/audio", k + ".wav"))),
       "assets/audio 14 個音效檔都存在"],
+    /* ===== v1.3.0 爽感（測試檔事故重建） ===== */
+    [bfSrc.indexOf("ANIM_BUDGET_MS") < 0 && bfSrc.indexOf("animDeadline") < 0 &&
+      bfSrc.indexOf("estimateSettleMs") < 0 && bfSrc.indexOf("fxVolleySpeed") < 0,
+      "battle-flow.js 已移除結算時長上限"],
+    [bfSrc.indexOf("duration: 130,") >= 0 && bfSrc.indexOf("duration: 120,") >= 0,
+      "battle-flow.js 彈道飛行 130/120ms"],
+    [/const duration = o\.duration \|\| 130;/.test(bfSrc), "battle-flow.js 彈道飛行仍為 130ms"],
+    [/autoDetonatePrimedCharges\(\);[\s\S]{0,200}tryFieldMerge\(\);/.test(bfSrc),
+      "battle-flow.js 結算前自動引爆＋戰地熔合"],
+    [cardsSrc.indexOf("berserkStacked") >= 0, "cards.js 狂暴堆疊結算"],
+    [fxSrc.indexOf("function chainStep") >= 0 && fxSrc.indexOf("function chainReset") >= 0,
+      "fx.js 連鎖計數（chainStep／chainReset）"],
+    [configSrc.indexOf("cornerstone") >= 0 && configSrc.indexOf("fullhouse") >= 0 && configSrc.indexOf("diagonal") >= 0,
+      "config.js 三張幾何卡（角岩／戰鼓／稜鏡）"],
+    [tutorialSrc.indexOf("dice: \"supernova\"") >= 0, "tutorial.js 教學牌組含超新星骰"],
+    /* ===== v1.3.1 效能修復＋提示＋限購 ===== */
+    [bfSrc.indexOf("shakeBattleRow") < 0, "battle-flow.js 已移除全畫面震動"],
+    [css.indexOf("#battle-view.app-shake") < 0 && css.indexOf(".shake-hard") < 0,
+      "CSS 已移除全畫面震動類別"],
+    [/\.card\.primed::after/.test(css) && css.indexOf("filter: brightness(1.6) saturate(1.6)") < 0,
+      "CSS 過載紅光走 ::after 疊層"],
+    [audioSrc.indexOf("_getAudio") >= 0, "audio.js 有音效元素池"],
+    [/chainStep[\s\S]{0,700}\.animate\(/.test(fxSrc), "fx.js 連鎖動畫走 WAAPI"],
+    [battleUiSrc.indexOf("diceHintParts") >= 0 && battleUiSrc.indexOf("chargeTagHtml") >= 0,
+      "battle-ui.js 數字卡種類提示（家族邊框＋圖示＋蓄能）"],
+    [stateSrc.indexOf("twinSpawnsThisRound") >= 0, "state.js 雙子骰每回合複製計數"],
+    [configSrc.indexOf("每回合最多生 1 張") >= 0, "config.js 特殊骰每回合上限說明"],
+    [/icon: "twin", family: "copy"/.test(configSrc), "config.js 特殊骰有 icon＋family"],
+    [screensSrc.indexOf("首戰禮") < 0, "screens.js 已取消首戰禮（機關包不再免費）"],
+    [/p\.kind === "red" && postShopBought\.has\("red"\)/.test(screensSrc),
+      "screens.js 機關包每店限購 1"],
+    [dragSrc.indexOf("markScopeCells") >= 0, "drag.js 放置預覽 rowcol／diag／all"],
+    /* ===== v1.3.2 連鎖引爆／雷擊共鳴／熔合預覽 ===== */
+    [cardsSrc.indexOf("chainWave: true") >= 0, "cards.js 連鎖滿員引爆旗標"],
+    [cardsSrc.indexOf("firstMech: true") >= 0, "cards.js 雷擊機制卡共鳴"],
+    [configSrc.indexOf("oncePerBattle") < 0, "config.js 雷擊不再每場限 1 次"],
+    [configSrc.indexOf("引爆波源") >= 0, "config.js 連鎖說明含滿 4 張引爆"],
+    [screensSrc.indexOf("showMergePreview") >= 0, "screens.js 有熔合預覽面板"],
+    [screensSrc.indexOf("merge-swap-btn") >= 0, "screens.js 順序敏感配方有交換順序鈕"],
+    [screensSrc.indexOf("配方一覽") >= 0, "screens.js 有配方一覽按鈕與彈窗"],
+    /* ===== v1.3.3 BOSS 溫和指數 ===== */
+    [/hpFactor = nodeType === "boss" \? 1\.6 : randFloat\(1\.5, 3\)/.test(screensSrc),
+      "screens.js BOSS 血量溫和指數 ×1.6"],
+    /* ===== v1.3.4 打擊感（Juice） ===== */
+    [/n >= 50[\s\S]{0,60}big-blast[\s\S]{0,80}n >= 15[\s\S]{0,60}big-hit/.test(fxSrc),
+      "fx.js 跳字分層閾值 15/50"],
+    [fxSrc.indexOf("function hitSparks") >= 0, "fx.js 核爆像素火花（hitSparks）"],
+    [/function monsterHitReact[\s\S]{0,700}brightness\(10\)[\s\S]{0,700}scale\(1\.15,\.85\)/.test(fxSrc),
+      "fx.js 受擊白閃 33ms＋擠壓回彈"],
+    [/function directionalShake[\s\S]{0,300}Math\.min\(15, \(dmg \|\| 0\) \* 0\.15\)/.test(fxSrc),
+      "fx.js 方向性震動（min(15, dmg×0.15)）"],
+    [fxSrc.indexOf("function hitstop") >= 0, "fx.js 微頓幀（hitstop）"],
+    [bfSrc.indexOf("hitstop(70)") >= 0 && bfSrc.indexOf('sfx.play("thump")') >= 0,
+      "battle-flow.js ≥40 傷害：微頓幀＋低頻重擊"],
+    [/thump:\s*\{ type: "sawtooth", freq: 95/.test(audioSrc), "audio.js thump 低頻重擊合成音"],
+    [/tier === "big-blast" \? 800 : \(tier === "big-hit" \? 650 : 400\)/.test(bfSrc),
+      "battle-flow.js 跳字壽命分層 400/650/800ms"],
+    [bfSrc.indexOf('text + "!!"') >= 0, "battle-flow.js 核爆跳字 !! 後綴"],
+    [/1 \+ Math\.max\(0, chainCount - 1\) \* 0\.08\)/.test(bfSrc),
+      "battle-flow.js 連擊升調（+0.08/擊、上限 1.6）"],
+    [bfSrc.indexOf("shakeMonster") < 0, "battle-flow.js 舊頭像抖動已移除"],
+    [css.indexOf("#ffd24a") >= 0 && /big-hit[\s\S]{0,400}hitPop/.test(css),
+      "CSS 重擊跳字金黃＋hitPop 彈性動畫"],
+    [/big-blast[\s\S]{0,700}blastSlam \.8s/.test(css), "CSS 核爆跳字 blastSlam 800ms"],
+    [/floatUp \.4s ease-in-out/.test(css), "CSS 普通跳字上飄 400ms"],
+    [/\.hp-bar-ghost[\s\S]{0,420}\.45s ease \.25s/.test(css) && css.indexOf("background: #ffffff;") >= 0,
+      "CSS 白色殘影血條＋250ms 停頓"],
+    [/#player-hp-wrap \.hp-bar-ghost \{ transition: height \.5s ease \.25s; \}/.test(css),
+      "CSS 玩家直條殘影同步 250ms"],
+    [/#battle-view\.hitstop \*/.test(css), "CSS 微頓幀規則（#battle-view.hitstop）"],
+    /* ===== v1.3.5 UI 整修（去冗余／縮圖條／徽章／手牌縮放） ===== */
+    [html.indexOf("hud-hp") < 0, "HUD 已移除 AP 顯示（行動值以左側直條為準）"],
+    [mapSrc.indexOf("const hpEl = document.getElementById(\"hud-hp\")") >= 0,
+      "map.js updateHud 相容無 hud-hp 版本"],
+    [html.indexOf("id=\"monster-strip\"") >= 0 && html.indexOf("id=\"log-btn\"") >= 0 &&
+      html.indexOf("id=\"battle-side\"") >= 0,
+      "index.html 有怪物縮圖條／日誌收折鈕／戰情側欄"],
+    [battleUiSrc.indexOf("function mechBadgeText") >= 0 && battleUiSrc.indexOf("mechBadgeHtml") >= 0,
+      "battle-ui.js 機制卡效果徽章"],
+    [battleUiSrc.indexOf("function renderMonsterStrip") >= 0,
+      "battle-ui.js 出牌鏡頭怪物縮圖條"],
+    [battleUiSrc.indexOf("function renderBattleSide") >= 0, "battle-ui.js 戰情側欄"],
+    [battleUiSrc.indexOf("function fitHandRow") >= 0, "battle-ui.js 手牌自動縮放"],
+    [battleSrc.indexOf("怪物陣型：下回合造成") < 0, "battle.js 日誌不再重複下回合傷害預告"],
+    [mainSrc.indexOf("log-btn") >= 0, "main.js 日誌收折按鈕已綁定"],
+    [html.indexOf('id="log-wrap" class="collapsed"') >= 0,
+      "index.html 戰鬥日誌預設收折（class=collapsed）"],
+    [screensSrc.indexOf("log-btn") >= 0 && screensSrc.indexOf("ping") >= 0,
+      "screens.js log() 有新訊息閃爍提示"],
+    [css.indexOf("rotateX(24deg)") >= 0, "CSS 觀戰鏡頭透視減弱 44°→24°"],
+    [/damage-panel[\s\S]{0,600}left: 10px/.test(css) && /damage-panel[\s\S]{0,600}right: 10px/.test(css) === false,
+      "CSS DAMAGE 面板貼著怪物左側（不壓右側戰情面板）"],
+    [css.indexOf("width: fit-content") >= 0 && css.indexOf("scrollbar-width: none") >= 0,
+      "CSS 手牌框 fit-content＋藏原生捲軸"],
+    [css.indexOf("var(--cw, 60px)") >= 0, "CSS 手牌卡寬 --cw 自動縮放"],
+    [html.indexOf('id="side-trait-card"') >= 0 && html.indexOf('id="monster-strip"') >= 0 &&
+      html.indexOf("side-trait-flex") >= 0 && css.indexOf(".view-play #monster-strip") < 0,
+      "3×3 陣型縮圖嵌進怪物特性卡（與文字並排，不再浮在中央）"],
+    [css.indexOf(".mech-badge") >= 0 && css.indexOf(".side-card") >= 0 && css.indexOf("#log-btn") >= 0,
+      "CSS 徽章／側欄／日誌鈕樣式齊備"],
+    /* ===== v1.3.6 戰鬥畫面排版整修 ===== */
+    [css.indexOf(".stage-enemy .monster-trait") < 0 &&
+      /<div class="stage-enemy">[\s\S]{0,400}?id="monster-board"><\/div>\s*<\/div>/.test(html),
+      "移除舞台紫框底部的特性長框（不再壓到 4×4 棋盤）"],
+    [/id="battle-side"[\s\S]{0,400}id="log-btn"/.test(html) && /id="battle-side"[\s\S]{0,900}id="side-trait-card"[\s\S]{0,300}id="monster-strip"/.test(html),
+      "戰報鈕與特性卡／聖物欄同屬右側垂直面板"],
+    [css.indexOf("#log-btn {") >= 0 && /#log-btn \{[\s\S]{0,220}width: 100%/.test(css),
+      "戰報鈕改為與卡片等寬的面板列"],
+    [/\.play-tray \{[\s\S]{0,220}bottom: 16px/.test(css), "手牌區底部 16px 安全邊距"],
+    [css.indexOf("flex-wrap: nowrap") >= 0 && css.indexOf("#hand .hand-row.crowded .mech-badge") >= 0,
+      "手牌兩行不換行＋牌多時徽章同步縮小"],
+    /* ===== v1.4.0 局內聖物／平衡調整／熔合即時預覽 ===== */
+    [stateSrc.indexOf("const RELICS") >= 0 && stateSrc.indexOf("MAX_RELICS = 5") >= 0,
+      "state.js 聖物定義表與單局上限 5"],
+    [stateSrc.indexOf("relicsOnTurnStart") >= 0 && stateSrc.indexOf("relicsOnDamagePhase") >= 0 &&
+      stateSrc.indexOf("relicsOnTakeDamage") >= 0 && stateSrc.indexOf("relicsOnFusionSuccess") >= 0 &&
+      stateSrc.indexOf("relicsOnBattleWin") >= 0, "state.js 五個聖物鉤子派發器"],
+    [bfSrc.indexOf("relicsOnDamagePhase(result)") >= 0, "battle-flow.js 結算階段掛聖物鉤"],
+    [bfSrc.indexOf("relicsOnTakeDamage") >= 0 && bfSrc.indexOf("relicsOnTurnStart") >= 0,
+      "battle-flow.js 受擊／回合開始掛聖物鉤"],
+    [bfSrc.indexOf("relicsOnBattleWin") >= 0 && battleSrc.indexOf("relicsOnTurnStart") >= 0,
+      "battle-flow.js 勝利掉落＋battle.js 開場鉤子"],
+    [bfSrc.indexOf("relicsOnFusionSuccess") >= 0 && screensSrc.indexOf("relicsOnFusionSuccess") >= 0,
+      "融合成功鉤子（戰地熔合＋牌組熔合）"],
+    [cardsSrc.indexOf("chaosLucky") >= 0, "cards.js 不穩定骰奇數補償（變 1 抽牌）"],
+    [bfSrc.indexOf("chaosDrawPending") >= 0 && bfSrc.indexOf("consumeChaosDrawPending") >= 0,
+      "battle-flow.js 不穩定骰補償下回合補抽"],
+    [/蓄能層數 -1/.test(bfSrc), "battle-flow.js 蓄力骰被打中蓄能 -1"],
+    [battleSrc.indexOf('hasRelic("fuse")') >= 0 && cardsSrc.indexOf('hasRelic("fuse")') >= 0,
+      "過載保險絲：抽牌與結算雙重防護"],
+    [screensSrc.indexOf("showMergeHoverPreview") >= 0, "screens.js 熔合即時預覽（點第二張前）"],
+    [/title="\$\{T\(r\.name\)\}/.test(battleUiSrc), "battle-ui.js 聖物欄 Tooltip 渲染"],
+    /* ===== v1.4.1 字體大小 CSS 消費端補齊 ===== */
+    [css.indexOf('html[data-font-size="sm"]') >= 0 && css.indexOf('html[data-font-size="md"]') >= 0 &&
+      css.indexOf('html[data-font-size="lg"]') >= 0, "CSS 根節點三段字體比例定義（sm/md/lg）"],
+    [css.indexOf("html[data-font-size] #hud") >= 0, "CSS 戰鬥 HUD 字級跟隨字體偏好"],
+    [/html\[data-font-size\] \.card \.card-name \{ font-size: clamp\(/.test(css),
+      "CSS 手牌名稱跟隨字體偏好（clamp 封頂防跑版）"],
+    [css.indexOf("html[data-font-size] .merge-preview .mp-title") >= 0, "CSS 融合預覽面板字級縮放"],
+    [css.indexOf("html[data-font-size] .guide-text") >= 0, "CSS 教學提示框字級縮放"],
+    [css.indexOf("html[data-font-size] .dmg-label") >= 0, "CSS 傷害面板小字縮放"],
+    [css.indexOf("html[data-font-size] #confirm-bar .cb-msg") >= 0, "CSS 確認列字級縮放"],
+    [css.indexOf("html[data-font-size] #log-btn") >= 0, "CSS 戰報鈕字級縮放"],
+    [css.indexOf("html[data-font-size] .rb-cap") >= 0, "CSS 回合橫幅小字縮放"],
+    [css.indexOf("html[data-font-size] .dmg-value") < 0 && css.indexOf("html[data-font-size] .rb-num") < 0,
+      "CSS 數字顯示（傷害值／回合數）維持固定不縮放"],
+    /* ===== v1.4.2 綠卡前期管道 ===== */
+    [configSrc.indexOf('out: { type: "mech", mech: "verdant" }') >= 0 &&
+      configSrc.indexOf('out: { type: "mech", mech: "thorn" }') >= 0 &&
+      configSrc.indexOf('out: { type: "mech", mech: "clover" }') >= 0,
+      "config.js 三條綠色配方（翡翠藤蔓／荊棘之心／幸運草）"],
+    [configSrc.indexOf("eliteGreenChance: 35") >= 0 &&
+      configSrc.indexOf("rainbowGreenChance: 50") >= 0 &&
+      configSrc.indexOf("greenPackFromLayer: 1") >= 0,
+      "config.js 綠卡管道參數（精英 35%／彩虹保底 50%／層 2 起）"],
+    [/green[\s\S]{0,220}price: 25/.test(screensSrc), "screens.js 秘術包 25G"],
+    [screensSrc.indexOf("run.layer >= (CONFIG.greenPackFromLayer || 1)") >= 0,
+      "screens.js 第 2 層起秘術包必上架"],
+    [screensSrc.indexOf("rainbowGreenChance") >= 0 && screensSrc.indexOf("GREEN_MECHS.map") >= 0,
+      "screens.js 彩虹包 50% 保底（綠卡＋融合產物池）"],
+    [bfSrc.indexOf("function buildRewardPool") >= 0 && bfSrc.indexOf("eliteGreenChance") >= 0,
+      "battle-flow.js 精英獎勵整組 35% 綠卡注入"],
+    [bfSrc.indexOf("function previewFieldMerge") >= 0 && bfSrc.indexOf("announcedFusionPairs") >= 0,
+      "battle-flow.js 熔合預告（放卡即時掃描）"],
+    [battleSrc.indexOf("previewFieldMerge()") >= 0 && battleSrc.indexOf("announcedFusionPairs = new Set()") >= 0,
+      "battle.js 放卡掛預告鉤＋開場重置"],
+    [fs.readFileSync(path.join(ROOT, "js/lang-en.js"), "utf8").indexOf("偵測到可熔合") >= 0,
+      "lang-en.js 熔合預告雙語 pattern"],
+    /* ===== v1.4.2 結算時序硬化（動畫世代／彈道索引） ===== */
+    [stateSrc.indexOf("animGen") >= 0, "state.js 動畫世代權杖（animGen）"],
+    [bfSrc.indexOf("settleGen !== battle.animGen") >= 0, "battle-flow.js 彈道／餘震落地回呼帶世代檢查"],
+    [battleSrc.indexOf("battle.animGen") >= 0, "battle.js 新戰鬥使舊結算計時器失效"],
+    [/o\.onLand\(x\.idx\)/.test(fxSrc), "fx.js 跳過無效格時 onLand 保留原始索引"],
+    [bfSrc.indexOf("if (!mEl) continue") >= 0, "battle-flow.js 機制結算格子 null 防護"],
+    /* ===== v1.4.3 結算 DOM 修復（鎖定／局部重繪／特效清場） ===== */
+    [css.indexOf("#battle-view.is-resolving { pointer-events: none; }") >= 0,
+      "CSS 結算鎖：結算期間 #battle-view 停用指標互動"],
+    [css.indexOf("#battle-view.is-resolving #board-catcher,") >= 0 &&
+      css.indexOf("#battle-view.is-resolving #eye-btn { pointer-events: auto; }") >= 0,
+      "CSS 結算鎖：偷看層／眼睛鈕例外放行（可看不可動）"],
+    [/is-resolving \.board-stage \{[\s\S]{0,140}opacity: \.8/.test(css),
+      "CSS 結算鎖：棋盤微暗提示（opacity .8）"],
+    [bfSrc.indexOf("function setResolving") >= 0 &&
+      /battle\.animating = true;\s*\r?\n\s*setResolving\(true\);/.test(bfSrc),
+      "battle-flow.js 進入結算同步上 UI 鎖"],
+    [/function releaseSettlementLock\(\) \{[\s\S]{0,220}setResolving\(false\);[\s\S]{0,120}clearBattleFx\(\);/.test(bfSrc),
+      "battle-flow.js 解鎖時放開 UI 鎖並清殘留特效"],
+    [fxSrc.indexOf("function clearBattleFx") >= 0 && fxSrc.indexOf("FX_TRANSIENT_CLASSES") >= 0,
+      "fx.js 特效清場函式（光球／跳字／火花／衝擊波／殘影）"],
+    [battleSrc.indexOf("setResolving(false);") >= 0, "battle.js 開新戰鬥防禦性解鎖"],
+    [screensSrc.indexOf("clearBattleFx();") >= 0, "screens.js 敗北離場清特效"],
+    [battleUiSrc.indexOf("function buildBoardCell") >= 0 &&
+      battleUiSrc.indexOf("function renderBoardCellsAt") >= 0,
+      "battle-ui.js 單格建構＋局部重繪函式"],
+    [(() => {
+        const s = bfSrc.indexOf("function tryFieldMerge");
+        const e = bfSrc.indexOf("function previewFieldMerge");
+        const body = bfSrc.slice(s, e);
+        const hasCall = body.split("\n").some(l => /^\s*renderBattle\(\);?\s*(\/\/.*)?$/.test(l));
+        return !hasCall && body.indexOf("renderBoardCellsAt") >= 0;
+      })(),
+      "battle-flow.js 戰地熔合不再全盤重繪（改局部重建受影響格）"],
+    [battleUiSrc.indexOf('if (next === "play" && !battle.animating) clearBattleFx();') >= 0,
+      "battle-ui.js 切回佈陣鏡頭清殘留特效（結算中偷看除外）"],
   ];
   for (const [okc, name] of jsChecks) {
     if (okc) { pass++; console.log("  PASS  " + name); }

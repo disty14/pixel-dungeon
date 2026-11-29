@@ -54,8 +54,9 @@ function drawCards(n) {
     const card = battle.drawPile.pop();
     if (card.type === "number") {
       card.value = rollCardValue(card);  // 抽到時重擲（幸運雙數骰只擲偶數）
-      // 過載的冷卻：下一次抽到時數值減半（血怒魔導砲免疫）
-      if (battle.chilledUids && battle.chilledUids.has(card.uid) && card.dice !== "blood_cannon") {
+      // 過載的冷卻：下一次抽到時數值減半（血怒魔導砲免疫；過載保險絲聖物直接吸收）
+      if (battle.chilledUids && !(typeof hasRelic === "function" && hasRelic("fuse")) &&
+          battle.chilledUids.has(card.uid) && card.dice !== "blood_cannon") {
         card.value = Math.max(1, Math.ceil(card.value / 2));
         battle.chilledUids.delete(card.uid);
       } else if (card.dice === "blood_cannon" && battle.chilledUids) {
@@ -113,7 +114,8 @@ function startBattle(nodeType) {
   battle.items = run.deck.filter(c => c.type === "func").map(c => ({ ...c }));
   battle.drawPile = shuffle(run.deck.filter(c => c.type !== "func").map(c => ({ ...c })));
   battle.itemUsesLeft = 1;
-  battle.roundBonus = 0;
+  battle.roundPierceMult = 1;
+  battle.hasteFreePending = false;
   battle.roundBlock = false;
   battle.roundLifesteal = false;
   battle.roundExpose = false;
@@ -126,12 +128,22 @@ function startBattle(nodeType) {
   battle.warpActive = false;     // 空間摺疊：本回合所有機制卡全場判定
   battle.warpAdd = 0;
   battle.chilledUids = new Set(); // 過載冷卻中的數字卡
+  battle.roundBerserkStack = false; // 狂暴堆疊：該回合怪物攻擊 +50%（每回合重置）
+  battle.fieldMergeUsed = false;    // 戰地熔合：每回合限 1 次
+  if (typeof announcedFusionPairs !== "undefined") announcedFusionPairs = new Set();   // 熔合預告：每場重置
+  battle.twinSpawnsThisRound = 0;   // 雙子骰複製：每回合限 1 張
+  battle.kaleidoSpawnsThisRound = 0; // 萬花筒複製：每回合限 1 張
+  battle.relicAdrenalineUsed = false; // 腎上腺素注射器：每回合限抽 1 張緊急牌
+  battle.chaosDrawPending = 0;       // 不穩定骰補償：上回合落空的奇數 → 本回合多抽
   battle.selectedHandIndex = -1;
   clearRoundMarks();             // 清掉上一場留下的破防標記
   clearMonsterDeathMarks();      // 清掉上一場的擊破演出（怪物復活）
   removeShieldAura();
   battle.round = 0;
   battle.animating = false;
+  setResolving(false);   // v1.4.3：防禦重置——上一場若在結算鎖中異常中斷，開新場不帶鎖
+  battle.phase = "PLANNING";                     // 新戰鬥一律從出牌狀態開始
+  battle.animGen = (battle.animGen || 0) + 1;   // 動畫世代：上一場殘留的結算計時器到此全部失效
   battle.gameOver = false;
   battle.damageShown = 0;
   battle.damageNote = "等待攻擊";
@@ -140,8 +152,9 @@ function startBattle(nodeType) {
   document.getElementById("log").innerHTML = "";
   log(`⚔️ 戰鬥開始！（${NODE_NAMES[nodeType === "normal" ? "battle" : nodeType]}）手牌上限 ${currentHandSize()}`);
   log(`👹 ${mdef.name}：${mdef.desc}`);
-  log(`👹 怪物陣型：下回合造成 ${battle.monsterDmg} 傷害`);
+  // 「下回合攻擊 N」不再重複寫進日誌：bv-top 意圖列與怪物縮圖條已常駐顯示（v1.3.5 去冗余）
   applyMonsterRoundStart();   // 怪物回合開始機制（毒／冰凍／詛咒／虛空）
+  relicsOnTurnStart();        // 局內聖物：回合開始鉤子（破冰重錘在凍結後敲冰）
   showScreen("battle");
   // 進戰鬥預設看觀戰鏡頭（教學時直接開出牌鏡頭，手牌才看得到）
   setBattleView((typeof tutorial !== "undefined" && tutorial.active) ? "play" : "stage", { silent: true });
@@ -355,6 +368,11 @@ function canPlaceAt(card, r, c) {
   if (req.edgeCol && !(c === 0 || c + w === CONFIG.gridSize)) {
     return { ok: false, msg: `「${def.name}」只能放在最左或最右行` };
   }
+  // 只能放在四個角落（角岩王座）
+  if (req.corner) {
+    const cornerOk = (r === 0 || r + h === CONFIG.gridSize) && (c === 0 || c + w === CONFIG.gridSize);
+    if (!cornerOk) return { ok: false, msg: `「${def.name}」只能放在四個角落` };
+  }
   // 左右兩側都必須有數字卡
   if (req.bothSides) {
     const leftCard = c > 0 ? battle.board[r][c - 1] : null;
@@ -368,6 +386,7 @@ function canPlaceAt(card, r, c) {
 
 // 實際放置（限制請先用 canPlaceAt 檢查）
 function placeCardAt(card, r, c) {
+  if (battle.phase === "SETTLING") return;   // 結算中：棋盤歸結算管線所有，拒絕落子
   shapeCells(card, r, c).forEach(p => { battle.board[p.r][p.c] = card; });
   card.anchor = { r, c };
   battle.placedThisRound = (battle.placedThisRound || 0) + 1;
@@ -429,23 +448,41 @@ function placeCardAt(card, r, c) {
     log(`🩸 血怒魔導砲：付出 ${before - run.act} 行動值，點數 ×2 → ${card.value}`);
   }
   if (card.type === "number" && card.dice === "kaleido") {
-    // 萬花筒：複製手牌中點數最高卡的臨時複製品
-    if (battle.hand.length < currentHandSize()) {
+    // 萬花筒：複製手牌中點數最高卡的臨時複製品（每回合限生 1 張，防連鎖無限複製）
+    if ((battle.kaleidoSpawnsThisRound || 0) >= 1) {
+      log("🎆 萬花筒骰：本回合的複製次數已用完");
+    } else if (battle.hand.length < currentHandSize()) {
       let bestCard = null;
       battle.hand.forEach(hc => {
         if (hc.type === "number" && (!bestCard || (hc.value || 0) > (bestCard.value || 0))) bestCard = hc;
       });
       if (bestCard) {
         battle.hand.push({ ...bestCard, uid: uidSeq++, temp: true });
-        log(`🎆 萬花筒骰：複製手牌最高點數卡（${bestCard.value}）的臨時複製品`);
+        battle.kaleidoSpawnsThisRound = 1;
+        log(`🎆 萬花筒骰：複製手牌最高點數卡（${bestCard.value}）的臨時複製品（每回合限 1 張）`);
       }
     }
   }
-  if (card.type === "number" && card.dice === "twin" && battle.hand.length < currentHandSize()) {
-    battle.hand.push({ ...card, uid: uidSeq++, temp: true });
-    log("👯 雙子骰：複製一張同值臨時卡到手牌");
+  // 雙子骰：複製一張同值臨時卡到手牌（每回合限生 1 張——
+  // 複製品也帶雙子特性，不限次的話會「放複製品→再複製」無限循環）
+  if (card.type === "number" && card.dice === "twin") {
+    if ((battle.twinSpawnsThisRound || 0) >= 1) {
+      log("👯 雙子骰：本回合的複製次數已用完");
+    } else if (battle.hand.length < currentHandSize()) {
+      battle.hand.push({ ...card, uid: uidSeq++, temp: true });
+      battle.twinSpawnsThisRound = 1;
+      log("👯 雙子骰：複製一張同值臨時卡到手牌（每回合限 1 張）");
+    }
+  }
+  // 過載蓄力骰（primed）：打出即引爆——數值 ×3，並成為引爆波的波源
+  if (card.type === "number" && card.dice === "charge" && card.primed) {
+    card.value = Math.round((card.value || 0) * 3);
+    log(`💥 過載蓄力骰引爆：數值 ×3 → ${card.value}`);
+    shockwave(cellEl(r, c), "berserk", 220);
   }
   sfx.play("place");
+  // v1.4.x 熔合預告：放卡後掃描相鄰組合，確認攻擊會自動合成的先講一聲
+  if (typeof previewFieldMerge === "function") previewFieldMerge();
 }
 
 // 抽牌／重擲時決定數字卡的數值（幸運雙數骰只擲偶數）

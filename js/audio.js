@@ -18,6 +18,7 @@ const SFX_SYNTH = {
   slay:    { arp: [392, 294, 220, 147], step: 0.06, dur: 0.10, type: "square", gain: 0.06 },
   victory: { arp: [523, 659, 784, 1047], step: 0.09, dur: 0.09, type: "square",   gain: 0.06 },
   defeat:  { arp: [392, 330, 262, 196],  step: 0.14, dur: 0.14, type: "sawtooth", gain: 0.06 },
+  thump:   { type: "sawtooth", freq: 95, to: 38, dur: 0.24, gain: 0.1 },   // v1.3.4 低頻重擊（>=40 傷害疊加；無音檔走合成）
 };
 
 // 之後要換成音檔：填這裡（例如 hit: "assets/hit.wav"），播放層會自動改用
@@ -46,6 +47,21 @@ const sfx = {
   master: null,
   muted: false,
   _last: {},
+  _pool: {},   // Audio 元素池：同一音效重播不再每次 new Audio（減少 GC 與重複解碼的卡頓）
+
+  // 從池裡拿可用的 Audio 元素：播完／暫停中的優先，全在播就擴池（上限 8）
+  _getAudio(key) {
+    const pool = this._pool[key] || (this._pool[key] = []);
+    for (const a of pool) {
+      if (a.ended || a.paused) return a;
+    }
+    if (pool.length < 8) {
+      const a = new Audio(SFX_FILES[key]);
+      pool.push(a);
+      return a;
+    }
+    return pool[0];   // 池滿：重播第一個（短音效重疊可接受）
+  },
 
   init() {
     try {
@@ -75,33 +91,37 @@ const sfx = {
     if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
   },
 
-  play(key) {
+  // rate：播放速率倍率（>1 升調、<1 降調）。齊射連鎖時每顆落地音調遞升，連鎖越高音越尖
+  play(key, rate) {
     if (this.muted) return;
     // 同一個音效 30ms 內不重複，避免多段命中時爆音
     const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
     if (this._last[key] && now - this._last[key] < 30) return;
     this._last[key] = now;
 
+    const r = (typeof rate === "number" && isFinite(rate) && rate > 0) ? rate : 1;
     if (SFX_FILES[key]) {
       try {
-        const a = new Audio(SFX_FILES[key]);
+        const a = this._getAudio(key);
         a.volume = 0.6;
+        if (a.playbackRate != null) a.playbackRate = Math.min(2.5, Math.max(0.5, r));
+        a.currentTime = 0;   // 重播池元素時倒帶
         a.play();
       } catch (e) { /* 忽略播放失敗 */ }
       return;
     }
     const def = SFX_SYNTH[key];
     if (!def || !this.ctx) return;
-    try { this._synth(def); } catch (e) { /* 忽略合成失敗 */ }
+    try { this._synth(def, r); } catch (e) { /* 忽略合成失敗 */ }
   },
 
-  _synth(def) {
+  _synth(def, rate) {
     const t0 = this.ctx.currentTime;
     if (def.arp) {
-      def.arp.forEach((f, i) => this._tone(f, null, def.dur, def.gain, def.type, t0 + i * def.step));
+      def.arp.forEach((f, i) => this._tone(f * (rate || 1), null, def.dur, def.gain, def.type, t0 + i * def.step));
       return;
     }
-    this._tone(def.freq, def.to, def.dur, def.gain, def.type, t0);
+    this._tone(def.freq * (rate || 1), def.to ? def.to * (rate || 1) : null, def.dur, def.gain, def.type, t0);
   },
 
   _tone(freq, to, dur, gain, type, start) {

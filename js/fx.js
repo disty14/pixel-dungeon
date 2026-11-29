@@ -24,6 +24,9 @@ const FX_COLORS = {
   altar: "47,136,196",      // 聖光祭壇：藍
   railgun: "47,136,196",    // 軌道砲：藍
   synergy_bridge: "47,136,196", // 雙生連結：藍
+  cornerstone: "255,194,204", // 角岩王座：金（v1.3.0 幾何卡）
+  fullhouse: "47,136,196",  // 滿員戰鼓：藍
+  diagonal: "47,136,196",   // 斜光稜鏡：藍
 };
 
 function fxColor(mech) {
@@ -84,7 +87,11 @@ function beam(r, c, dir, mech) {
  * ============================================================ */
 function orbBarrage(shots, targetEl, opts) {
   const o = opts || {};
-  const list = (shots || []).filter(s => s && s.el && typeof s.el.getBoundingClientRect === "function");
+  // 保留原始索引（v1.4.2 時序硬化）：無效格子（el 不存在／已被重建）直接跳過，
+  // 但 onLand 回呼拿到的還是呼叫端陣列的原始 index——跳過格不會讓後面的傷害標籤錯位
+  const list = (shots || [])
+    .map((shot, idx) => ({ shot, idx }))
+    .filter(x => x.shot && x.shot.el && typeof x.shot.el.getBoundingClientRect === "function");
   if (!list.length || !targetEl || typeof targetEl.getBoundingClientRect !== "function") {
     return Promise.resolve(0);
   }
@@ -100,7 +107,8 @@ function orbBarrage(shots, targetEl, opts) {
   return new Promise(resolve => {
     let pending = 0, landed = 0, done = false;
     const finish = () => { if (done) return; done = true; resolve(landed); };
-    list.forEach((s, i) => {
+    list.forEach((x, i) => {
+      const s = x.shot;
       const a = s.el.getBoundingClientRect();
       if (!a || (!a.width && !a.height)) return;
       const sx = a.left + a.width / 2, sy = a.top + a.height / 2;
@@ -126,7 +134,7 @@ function orbBarrage(shots, targetEl, opts) {
         if (orb.remove) orb.remove();
         landed++;
         pending--;
-        if (o.onLand) { try { o.onLand(i); } catch (e) { /* 特效不影響結算 */ } }
+        if (o.onLand) { try { o.onLand(x.idx); } catch (e) { /* 特效不影響結算 */ } }
         if (pending <= 0) finish();
       }, startAt + dur);
     });
@@ -261,12 +269,12 @@ function errorShake(el) {
   setTimeout(() => { if (el.classList) el.classList.remove("shake-error"); }, 460);
 }
 
-// 浮動數字的量級分級（<20 普通、20~49 重擊、>=50 暴擊）
+// 浮動數字的量級分級（v1.3.4 依規格調整）：<15 普通（白字）／15~49 重擊（金黃）／>=50 核爆（亮紅＋!!）
 function damageTier(text) {
   const n = Math.abs(parseFloat(String(text).replace(/[^0-9.]/g, "")));
   if (!isFinite(n)) return "";
   if (n >= 50) return "big-blast";
-  if (n >= 20) return "big-hit";
+  if (n >= 15) return "big-hit";
   return "";
 }
 
@@ -438,4 +446,220 @@ function showRoundBanner(n) {
     roundBannerTimer = null;
     if (wrap.classList) wrap.classList.remove("show");
   }, ROUND_BANNER_MS);
+}
+
+/* ============================================================
+ * 【連鎖計數】齊射／引爆波每顆落地 +1：畫面上方彈出「連鎖 ×N」
+ *   純視覺：pointer-events none，1200ms 沒有新落地就淡出
+ *   （停留拉長：引爆波之間有波間停頓，計數要撐到下一波接手）
+ *   big：這一擊是大傷（重擊音／引爆波）→ 字放大轉紅
+ * ============================================================ */
+let chainEl = null;
+let chainTimer = null;
+
+function chainStep(n, big) {
+  if (typeof document === "undefined" || !document.body || !document.body.appendChild) return;
+  if (!(n >= 2)) return;   // 只有一發不叫連鎖
+  if (!chainEl) {
+    chainEl = document.createElement("div");
+    chainEl.id = "chain-counter";
+    document.body.appendChild(chainEl);
+  }
+  chainEl.textContent = "連鎖 ×" + n;
+  if (chainEl.classList) {
+    chainEl.classList.toggle("chain-big", !!big || n >= 6);
+    chainEl.classList.add("show");
+  }
+  if (typeof chainEl.animate === "function") {
+    // WAAPI：瀏覽器端不用 class 重播法（那要 void offsetWidth 強制 reflow，
+    // 齊射每顆落地量一次版面會造成卡頓）；動畫直接由合成器接手
+    try {
+      chainEl.animate(
+        [
+          { transform: "translate(-50%, -50%) scale(1.45)" },
+          { transform: "translate(-50%, -50%) scale(.94)" },
+          { transform: "translate(-50%, -50%) scale(1)" },
+        ],
+        { duration: 190, easing: "ease-out" });
+    } catch (e) { /* 動畫失敗就只靠淡入淡出 */ }
+  } else if (chainEl.classList) {
+    chainEl.classList.remove("chain-pop");
+    if (typeof chainEl.offsetWidth === "number") void chainEl.offsetWidth;
+    chainEl.classList.add("chain-pop");
+  }
+  if (chainTimer) clearTimeout(chainTimer);
+  chainTimer = setTimeout(() => {
+    chainTimer = null;
+    if (chainEl && chainEl.classList) chainEl.classList.remove("show");
+  }, 1200);
+}
+
+function chainReset() {
+  if (chainTimer) { clearTimeout(chainTimer); chainTimer = null; }
+  if (chainEl && chainEl.classList) chainEl.classList.remove("show");
+}
+
+/* ============================================================
+ * 【v1.3.4 打擊感（Juice）】以下為戰鬥結算的視聽回饋層
+ * ============================================================ */
+// 像素火花：核爆傷害（>=50）跳字瞬間，從怪物身上炸開的紅金碎片
+function hitSparks(el) {
+  if (!el || !el.appendChild || typeof document === "undefined") return;
+  const N = 8;
+  for (let i = 0; i < N; i++) {
+    const p = document.createElement("span");
+    p.className = "hit-spark" + (i % 2 ? " alt" : "");
+    el.appendChild(p);
+    const drop = () => { if (p && p.remove) p.remove(); };
+    if (typeof p.animate !== "function") { setTimeout(drop, 520); continue; }
+    const ang = (Math.PI * 2 * i) / N + Math.random() * 0.6;
+    const dist = 26 + Math.random() * 30;
+    const dx = Math.cos(ang) * dist;
+    const dy = Math.sin(ang) * dist - 10;
+    try {
+      const a = p.animate(
+        [
+          { transform: "translate(-50%,-50%)", opacity: 1 },
+          { transform: "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px))", opacity: 0 },
+        ],
+        { duration: 380 + Math.random() * 180, easing: "cubic-bezier(.2,.7,.3,1)" }
+      );
+      a.onfinish = drop;
+      a.oncancel = drop;
+    } catch (e) { setTimeout(drop, 520); }
+  }
+}
+
+// 怪物受擊反饋：命中瞬間純白閃 33ms → 紅閃 → 復原，並朝受擊方向擠壓回彈
+function monsterHitReact(mEl, srcEl, dmg) {
+  if (!mEl) return;
+  let dx = 1;   // 受擊方向：預設被往右打
+  try {
+    if (srcEl && typeof srcEl.getBoundingClientRect === "function" && typeof mEl.getBoundingClientRect === "function") {
+      const s = srcEl.getBoundingClientRect();
+      const m = mEl.getBoundingClientRect();
+      const sx = s.left + s.width / 2;
+      const mx = m.left + m.width / 2;
+      dx = mx > sx ? 1 : (mx < sx ? -1 : 0);
+    }
+  } catch (e) { /* 取不到座標就往右彈 */ }
+  const kick = Math.min(16, 4 + (dmg || 0) * 0.12);
+  if (typeof mEl.animate === "function") {
+    try {
+      mEl.animate(
+        [
+          { filter: "brightness(10) saturate(0)", offset: 0 },
+          { filter: "brightness(10) saturate(0)", offset: 0.08 },  // 約 33ms 純白
+          { filter: "brightness(1.6) saturate(1.7) hue-rotate(-18deg)", offset: 0.35 },
+          { filter: "brightness(1) saturate(1) hue-rotate(0deg)", offset: 1 },
+        ],
+        { duration: 400, easing: "ease-out", composite: "add" }
+      );
+      mEl.animate(
+        [
+          { transform: "translate(0px,0px) scale(1,1)" },
+          { transform: "translate(" + dx * kick + "px," + (-Math.abs(kick) * 0.5) + "px) scale(1.15,.85)" },
+          { transform: "translate(" + -dx * kick * 0.35 + "px,2px) scale(.94,1.08)" },
+          { transform: "translate(0px,0px) scale(1,1)" },
+        ],
+        { duration: 320, easing: "ease-out", composite: "add" }
+      );
+      return;
+    } catch (e) { /* 動畫失敗退回 class 抖動 */ }
+  }
+  if (mEl.classList) {
+    mEl.classList.remove("hit-react");
+    if (typeof mEl.offsetWidth === "number") void mEl.offsetWidth;
+    mEl.classList.add("hit-react");
+    setTimeout(() => { if (mEl.classList) mEl.classList.remove("hit-react"); }, 340);
+  }
+}
+
+// 方向性畫面震動：依傷害計算震幅，容器先朝受擊方向偏移再彈性復位
+function directionalShake(dmg, srcEl) {
+  const view = document.getElementById("battle-view");
+  if (!view || typeof view.animate !== "function") return;
+  const intensity = Math.min(15, (dmg || 0) * 0.15);
+  if (!(intensity > 0.5)) return;
+  let dx = 1;   // 力的方向：卡牌在左下 → 畫面往右上撞
+  try {
+    if (srcEl && typeof srcEl.getBoundingClientRect === "function" && typeof view.getBoundingClientRect === "function") {
+      const s = srcEl.getBoundingClientRect();
+      const v = view.getBoundingClientRect();
+      const sx = s.left + s.width / 2;
+      const vx = v.left + v.width / 2;
+      dx = vx > sx ? 1 : -1;
+    }
+  } catch (e) { /* 預設向右上 */ }
+  try {
+    view.animate(
+      [
+        { transform: "translate(0px,0px)" },
+        { transform: "translate(" + dx * intensity + "px," + -intensity * 0.4 + "px)" },
+        { transform: "translate(" + -dx * intensity * 0.35 + "px," + intensity * 0.2 + "px)" },
+        { transform: "translate(0px,0px)" },
+      ],
+      { duration: 240, easing: "cubic-bezier(.2,.7,.3,1)", composite: "add" }
+    );
+  } catch (e) { /* 無動畫環境略過 */ }
+}
+
+// 微頓幀（Hitstop）：重擊瞬間凍結主畫面的 CSS 動畫 70ms，製造凝滯感
+// （v1.3.6 起結算不再有總時長上限，battle-flow 不需要再補償截止時間）
+let hitstopTimer = null;
+function hitstop(ms) {
+  const view = document.getElementById("battle-view");
+  if (!view || !view.classList) return;
+  const d = Math.max(0, Number(ms) || 0);
+  if (d <= 0) return;
+  view.classList.add("hitstop");
+  if (hitstopTimer) clearTimeout(hitstopTimer);
+  hitstopTimer = setTimeout(() => {
+    hitstopTimer = null;
+    if (view.classList) view.classList.remove("hitstop");
+  }, d);
+}
+
+/* ============================================================
+ * 【特效清場】（v1.4.3）回合結算收尾／切回佈陣鏡頭時呼叫：
+ *   把還飄在畫面上的彈道光球、傷害跳字、火花、衝擊波、殘影高亮
+ *   全部移除，避免上一回合的特效節點卡進新回合的棋盤。
+ *   連鎖計數器（#chain-counter）是長駐節點，fx.js 內部快取指著它——只隱藏不刪。
+ * ============================================================ */
+const FX_TRANSIENT_CLASSES = [
+  "energy-orb", "blood-orb", "orb-num", "float-num", "hit-spark", "death-px",
+  "drag-ghost", "fx-wave", "fx-beam-v", "fx-beam-h", "fx-impact", "fx-flash",
+  "fx-lightning", "fx-merge-ring", "confetti", "fx-px-wipe", "fx-px-sq", "round-banner",
+];
+
+function clearBattleFx() {
+  if (typeof document === "undefined" || !document) return;
+  const hosts = [];
+  if (document.body) hosts.push(document.body);
+  ["battle-view", "board", "monster-avatar", "player-avatar"].forEach(id => {
+    const el = document.getElementById ? document.getElementById(id) : null;
+    if (el) hosts.push(el);
+  });
+  hosts.forEach(host => {
+    if (!host.children || !host.children.length) return;
+    const kids = Array.prototype.slice.call(host.children);
+    kids.forEach(kid => {
+      const cn = " " + String(kid.className || "") + " ";
+      if (FX_TRANSIENT_CLASSES.some(cls => cn.indexOf(" " + cls + " ") >= 0)) {
+        if (typeof kid.remove === "function") kid.remove();
+        else if (host.removeChild) host.removeChild(kid);
+      }
+    });
+  });
+  // 連鎖計數器：常駐節點只收折
+  const chainEl = document.getElementById ? document.getElementById("chain-counter") : null;
+  if (chainEl && chainEl.classList) chainEl.classList.remove("show", "chain-pop");
+  // 怪物受擊白閃／數字結算殘影屬於暫態 class，一併摘掉防止跨回合殘留
+  ["monster-avatar", "player-avatar"].forEach(id => {
+    const el = document.getElementById ? document.getElementById(id) : null;
+    if (el && el.classList) el.classList.remove("hit-react", "num-affected");
+  });
+  // 微頓幀若還掛著（異常中斷的結算）也一併解除
+  const view = document.getElementById ? document.getElementById("battle-view") : null;
+  if (view && view.classList) view.classList.remove("hitstop");
 }

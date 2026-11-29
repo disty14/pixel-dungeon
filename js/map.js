@@ -90,6 +90,7 @@ function activateScreen(name) {
   });
   updateLiftScene(name);
   scheduleFitScale();
+  if (typeof I18N !== "undefined" && I18N.apply) I18N.apply(document.body);   // 英文模式：切換畫面後補翻譯
 }
 
 // 背景電梯：城市夜晚景，依輪次加深地平線紅；戰鬥中窗外照樣持續上升（.stopped 只加車廂微浮）
@@ -197,7 +198,9 @@ function scheduleFitScale() {
 }
 
 function updateHud() {
-  document.getElementById("hud-hp").textContent = `${run.act} / ${run.maxAct}`;
+  // v1.3.5 去冗余：頂部 HUD 不再顯示 AP——行動值以戰鬥畫面左緣的直式條為準
+  const hpEl = document.getElementById("hud-hp");
+  if (hpEl) hpEl.textContent = `${run.act} / ${run.maxAct}`;
   document.getElementById("hud-gold").textContent = run.gold;
   document.getElementById("hud-deck").textContent = run.deck.length + " 張";
   document.getElementById("hud-layer").textContent =

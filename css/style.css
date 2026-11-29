@@ -5,6 +5,11 @@
  * ============================================================ */
 
 :root {
+  /* v1.3.6：文字比例由「選項 → 字體大小」控制。js/options.js 只負責把
+   * <html data-font-size="sm|md|lg"> 寫到根元素，--font-scale 的數值
+   * 由下方的 html[data-font-size="…"] 屬性表（1 / 1.08 / 1.16）提供；
+   * 這裡放預設值，讓 CSS 在 JS 還沒跑之前也不會壞掉。 */
+  --font-scale: 1;
   /* ===== 主色（淺色主題）：深藍 #0b4375 / 紅 #d6253d / 白 #ffffff ===== */
   --blue-deepest: #ffffff;
   --blue-deep: #dfe9f4;
@@ -44,6 +49,13 @@
   --func-light: #ffffff;
   --func-dark: #8fb6d6;
 }
+
+/* v1.4.1 字體大小三段基準：與 js/options.js 的 FONT_TEXT_FACTORS 完全一致
+ * （sm 1 / md 1.08 / lg 1.16）。options.js 會把 data-font-size 屬性寫到 <html>；
+ * 這裡同步定義屬性對應值——CSS 不依賴 JS 的行內變數也能拿到正確比例。 */
+html[data-font-size="sm"] { --font-scale: 1; }
+html[data-font-size="md"] { --font-scale: 1.08; }
+html[data-font-size="lg"] { --font-scale: 1.16; }
 
 * {
   box-sizing: border-box;
@@ -104,7 +116,8 @@ svg, img, canvas { image-rendering: pixelated; shape-rendering: crispEdges; }
 h1 {
   font-size: 16px;
   letter-spacing: 2px;
-  margin: 2px 0 8px;
+  /* v1.3.6：頂部標題列壓縮（原本 2px/8px），把垂直空間讓給棋盤與手牌 */
+  margin: 0 0 4px;
   color: var(--gold);
   text-shadow: 2px 2px 0 var(--ink);
 }
@@ -194,7 +207,7 @@ h1, h2, .hint, .log-title, .title-sub, .title-hint,
   background: var(--stone);
   border: 3px solid var(--ink);
   padding: 6px 16px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;   /* v1.3.6：8px → 6px，收緊棋盤上方間距 */
   box-shadow:
     inset 2px 2px 0 var(--stone-light),
     inset -2px -2px 0 var(--stone-dark),
@@ -481,11 +494,12 @@ h1, h2, .hint, .log-title, .title-sub, .title-hint,
   gap: 4px;
   /* 固定兩行高度（60*2 + 4 + padding）：手牌 1 張或 14 張都不改變版面高度 */
   height: 136px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
+  overflow: hidden;             /* v1.3.5：行內水平流動，框本身不捲不出原生捲軸 */
+  flex: 0 1 auto;               /* v1.3.5：fit-content 收框——手牌少時不再有一大片空底 */
+  width: fit-content;
+  min-width: 320px;
+  max-width: 752px;
+  margin: 0 auto;               /* v1.3.6：依張數收框後水平置中，牌少不再偏一邊 */
   padding: 6px;
   background: #dfe9f4;
   border: 3px solid var(--ink);
@@ -494,12 +508,21 @@ h1, h2, .hint, .log-title, .title-sub, .title-hint,
 .hand-row {
   display: flex;
   gap: 4px;
-  justify-content: flex-start;
+  justify-content: center;      /* v1.3.5：置中排列，右側不再留白 */
   min-height: 60px;
   flex: 0 0 auto;
+  flex-wrap: nowrap;            /* v1.3.6：牌多只縮小卡寬，絕不換行 */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;        /* v1.3.5：藏原生捲軸（像素風沉浸感） */
+  -ms-overflow-style: none;
 }
-/* 手牌卡縮到 60px：一行可放 7 張（7*60 + 6*4 = 444） */
-#hand .card { width: 60px; height: 60px; }
+.hand-row::-webkit-scrollbar { display: none; width: 0; height: 0; }
+/* v1.3.5 自動縮放：牌多時縮小卡寬塞滿（--cw 由 fitHandRow 計算） */
+#hand .card { width: var(--cw, 60px); height: var(--cw, 60px); }
+#hand .hand-row.crowded .card.number { font-size: 15px; }
+#hand .hand-row.crowded .card .card-name { font-size: 7px; }
+#hand .hand-row.crowded .mech-badge { font-size: 7px; padding: 1px 2px; }
 #hand .card .card-name { font-size: 8px; }
 #hand.drag-over { outline: 3px dashed var(--gold); outline-offset: -3px; }
 
@@ -630,7 +653,7 @@ body.is-dragging #tipbox { display: none !important; }
 }
 .card, .cell { touch-action: none; -webkit-user-drag: none; }
 
-  /* ===== 傷害飄浮數字 ===== */
+  /* ===== 傷害飄浮數字（v1.3.4 分層：<15 白 400ms／15~49 金黃 650ms／>=50 核爆 800ms） ===== */
 .float-num {
   position: absolute;
   left: calc(50% + var(--fx-dx, 0px));
@@ -641,7 +664,7 @@ body.is-dragging #tipbox { display: none !important; }
   background: #ffffff;
   border: 2px solid var(--ink);
   box-shadow: 2px 2px 0 var(--ink-soft);
-  animation: floatUp 1s ease-in-out forwards;
+  animation: floatUp .4s ease-in-out forwards;
   pointer-events: none;
   z-index: 200;
 }
@@ -652,7 +675,20 @@ body.is-dragging #tipbox { display: none !important; }
   55%  { transform: translate(-50%, -26px) scale(1); opacity: 1; }
   100% { transform: translate(-50%, -40px) scale(.96); opacity: 0; }
 }
-.float-num.damage { color: #e0364f; }
+  /* v1.3.4 普通傷害：白色像素字＋黑描邊（透明底，速度感優先） */
+.float-num.damage {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0 2px;
+  color: #ffffff;
+  font-size: 17px;
+  text-shadow:
+    2px 0 0 var(--ink), -2px 0 0 var(--ink),
+    0 2px 0 var(--ink), 0 -2px 0 var(--ink),
+    2px 2px 0 var(--ink), -2px -2px 0 var(--ink),
+    2px -2px 0 var(--ink), -2px 2px 0 var(--ink);
+}
 .float-num.hurt { color: #d6253d; }
 .float-num.heal { color: #2f88c4; }
 .float-num.blocked { color: var(--sky); font-size: 14px; }
@@ -765,15 +801,8 @@ body.is-dragging #tipbox { display: none !important; }
   50% { filter: brightness(1.45); }
 }
 
-  /* 強力震動 */
-@keyframes shakeHard {
-  0%, 100% { transform: translate(0, 0); }
-  20% { transform: translate(-7px, 3px); }
-  40% { transform: translate(7px, -3px); }
-  60% { transform: translate(-4px, 2px); }
-  80% { transform: translate(4px, -1px); }
-}
-#battle-view.app-shake { animation: shakeHard .4s ease-in-out; }
+  /* 全畫面震動已移除（對整個戰鬥視窗做 transform 動畫會卡頓，回饋改由
+     怪物頭像局部抖動＋浮動數字分級承擔） */
 
   /* 護盾（方形像素護罩） */
 .shield-aura {
@@ -947,10 +976,10 @@ body.is-dragging #tipbox { display: none !important; }
   position: absolute;
   left: 0; top: 0; bottom: 0;
   width: 100%;
-  background: #d6253d;
-  background-image: repeating-linear-gradient(0deg, rgba(11,67,117,.10) 0 3px, transparent 3px 6px);
-  opacity: .55;
-    transition: width .55s ease .3s;   /* 主條先掉，殘影晚 0.3 秒才跟上 */
+  background: #ffffff;
+  background-image: repeating-linear-gradient(0deg, rgba(11,67,117,.12) 0 3px, transparent 3px 6px);
+  opacity: .85;
+    transition: width .45s ease .25s;   /* v1.3.4 白色殘影：扣血後原地停頓 250ms 再滑落追上 */
   z-index: 0;
 }
 
@@ -1161,28 +1190,73 @@ body.is-dragging #tipbox { display: none !important; }
   border-color: #e0364f !important;
 }
 
-  /* ===== 浮動傷害數字放大 ===== */
+  /* ===== v1.3.4 跳字分層：重擊（15~49）金黃彈入／核爆（>=50）亮紅震懾 ===== */
 .float-num.big-hit {
-  font-size: 32px;
-  color: #d6253d;
-  text-shadow: 3px 3px 0 #ffffff, 0 0 12px rgba(214,37,61, .95);
-  animation: floatArc 1.1s ease-in-out forwards;
+  background: transparent;
+  border: none;
+  box-shadow: 0 0 18px rgba(255,210,74,.55);
+  padding: 0 2px;
+  font-size: 23px;
+  color: #ffd24a;
+  text-shadow:
+    3px 0 0 var(--ink), -3px 0 0 var(--ink),
+    0 3px 0 var(--ink), 0 -3px 0 var(--ink),
+    3px 3px 0 var(--ink), -3px -3px 0 var(--ink),
+    3px -3px 0 var(--ink), -3px 3px 0 var(--ink);
+  animation: hitPop .65s cubic-bezier(.2,.9,.3,1.3) forwards;
 }
 .float-num.big-blast {
-  font-size: 42px;
-  color: #d6253d;
-  text-shadow: 4px 4px 0 #ffffff, 0 0 20px #e0364f;
-  animation: floatSlam 1.25s ease-in-out forwards;
+  background: transparent;
+  border: none;
+  box-shadow: 0 0 26px rgba(255,83,64,.75);
+  padding: 0 2px;
+  font-size: 32px;
+  color: #ff5340;
+  text-shadow:
+    4px 0 0 var(--ink), -4px 0 0 var(--ink),
+    0 4px 0 var(--ink), 0 -4px 0 var(--ink),
+    4px 4px 0 var(--ink), -4px -4px 0 var(--ink),
+    4px -4px 0 var(--ink), -4px 4px 0 var(--ink),
+    0 0 14px rgba(255,83,64,.9);
+  animation: blastSlam .8s ease-out forwards;
 }
-@keyframes floatArc {
-  0% { transform: translate(-50%, 0) scale(1.35); opacity: 1; }
-  45% { transform: translate(-50%, -56px) scale(1.1); opacity: 1; }
-  100% { transform: translate(-50%, -24px) scale(1); opacity: 0; }
+/* 重擊：先放大 1.5x 再回彈 1.0x 的彈性動畫 */
+@keyframes hitPop {
+  0%   { transform: translate(-50%, 0) scale(1.5); opacity: 1; }
+  34%  { transform: translate(-50%, -16px) scale(1); opacity: 1; }
+  66%  { transform: translate(-50%, -32px) scale(1.05); opacity: 1; }
+  100% { transform: translate(-50%, -46px) scale(1); opacity: 0; }
 }
-@keyframes floatSlam {
-  0% { transform: translate(-50%, 0) rotate(-6deg) scale(2.2); opacity: 1; }
-  40% { transform: translate(-50%, -46px) rotate(-6deg) scale(1); opacity: 1; }
-  100% { transform: translate(-50%, -66px) rotate(-6deg) scale(.9); opacity: 0; }
+/* 核爆：大字砸下 → 停留震懾 800ms → 上飄淡出 */
+@keyframes blastSlam {
+  0%   { transform: translate(-50%, 0) scale(2.3) rotate(-5deg); opacity: 1; }
+  14%  { transform: translate(-50%, -12px) scale(1.8) rotate(-2deg); opacity: 1; }
+  28%  { transform: translate(-50%, -24px) scale(1.85); opacity: 1; }
+  72%  { transform: translate(-50%, -50px) scale(1.75); opacity: 1; }
+  100% { transform: translate(-50%, -62px) scale(1.7); opacity: 0; }
+}
+
+  /* ===== v1.3.4 受擊反饋後備（WAAPI 不可用時的 class 抖動） ===== */
+.hit-react { animation: shake .3s ease-in-out; }
+
+  /* ===== v1.3.4 核爆像素火花（fx.js hitSparks） ===== */
+.hit-spark {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 6px;
+  height: 6px;
+  background: #ff5340;
+  box-shadow: 0 0 0 1px #7a1610;
+  z-index: 210;
+  pointer-events: none;
+}
+.hit-spark.alt { background: #ffd24a; box-shadow: 0 0 0 1px #8a5a00; }
+
+  /* ===== v1.3.4 微頓幀（Hitstop）：重擊瞬間凍結主畫面所有 CSS 動畫 ===== */
+#battle-view.hitstop *,
+#battle-view.hitstop {
+  animation-play-state: paused !important;
 }
 
   /* ===== 護盾（呼吸光環） ===== */
@@ -1786,21 +1860,6 @@ body.is-dragging #tipbox { display: none !important; }
   text-shadow: 0 0 6px rgba(214,37,61, .5);
 }
 
-.stage-enemy .monster-trait {
-  width: 100%;
-  min-height: 44px;
-  margin: 6px 0 0;
-  padding: 5px 6px;
-  font-size: 11px;
-  line-height: 1.4;
-  text-align: center;
-  color: #3f6f9b;
-  letter-spacing: .5px;
-  background: #eef4fb;
-  border: 2px solid #b9cfe4;
-  box-shadow: inset 2px 2px 0 #d3e2f1, inset -2px -2px 0 #e2ecf7;
-}
-
 /* 走過的節點：壓暗 + 綠色勾勾；走過的連線：暗金實線 */
 .node.done {
   opacity: .45;
@@ -1882,7 +1941,7 @@ body.is-dragging #tipbox { display: none !important; }
   transition: height .25s ease-in-out;
 }
 #player-hp-wrap .hp-bar { z-index: 1; box-shadow: inset 3px 0 0 rgba(255,255,255, .3); }
-#player-hp-wrap .hp-bar-ghost { transition: height .55s ease .3s; }
+#player-hp-wrap .hp-bar-ghost { transition: height .5s ease .25s; }
 /* 行動值數字：掛在條子上端、玩家名稱面板正下方（量錶讀數，往右展開不擋條） */
 #player-hp-wrap .hp-text {
   bottom: auto;
@@ -1904,12 +1963,43 @@ body.is-dragging #tipbox { display: none !important; }
 }
 
 /* 右上方固定日誌 */
-#log-wrap {
-  position: absolute;
-  right: 6px;
-  top: 0;
-  width: 332px;
+/* ===== v1.3.6 戰鬥日誌收折：按鈕整併進右側戰情面板最上方，與下方卡片同寬 ===== */
+#log-btn {
+  width: 100%;
+  /* v1.3.6：<button> 的 UA 預設 margin 是 4px，配 width:100% 會凸出面板 4px，
+   * 導致「戰報鈕」與下方卡片左右不對齊（大字模式量測時抓到）。 */
+  margin: 0;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1;
+  padding: 7px 9px;
+  cursor: pointer;
+  color: var(--bone);
+  background: var(--stone);
+  border: 3px solid var(--ink);
+  box-shadow:
+    inset 2px 2px 0 var(--stone-light),
+    inset -2px -2px 0 var(--stone-dark),
+    3px 3px 0 var(--ink-soft);
 }
+#log-btn.ping {
+  animation: logPing .6s ease-out;
+  color: #ffffff;
+  background: var(--red-dark, #a02035);
+}
+@keyframes logPing {
+  0%   { transform: scale(1); }
+  30%  { transform: scale(1.14) rotate(-2deg); }
+  60%  { transform: scale(.96); }
+  100% { transform: scale(1); }
+}
+#log-wrap {
+  width: 100%;
+  display: none;              /* 預設收折 */
+}
+#log-wrap.open { display: block; }
+#log-wrap.collapsed { display: none; }
 .log-title {
   margin: 0 0 3px;
   font-size: 11px;
@@ -2017,25 +2107,15 @@ body.is-dragging #tipbox { display: none !important; }
   50%      { filter: drop-shadow(0 0 7px rgba(125,249,255,.85)) drop-shadow(0 0 18px rgba(125,249,255,.38)); }
 }
 .stage-avatar .px-icon { width: 68px; height: 68px; }
-.stage-enemy .monster-trait {
-  width: 250px;
-  min-height: 42px;
-  margin: 2px 0 0;
-  font-size: 11px;
-  line-height: 1.4;
-  text-align: center;
-  color: #3f6f9b;
-  letter-spacing: .5px;
-  background: #eef4fb;
-  border: 2px solid #b9cfe4;
-  box-shadow: inset 2px 2px 0 #d3e2f1, inset -2px -2px 0 #e2ecf7;
-}
+/* v1.3.6 去重疊：舞台紫框底部那條「特性說明長框」已移除，
+ * 特性文字只保留右側「怪物特性」卡一處（見 #battle-side .monster-trait）。 */
 
 /* 傷害面板（右側） */
 .damage-panel {
   position: absolute;
-  right: -164px;
-  top: 146px;
+  /* v1.3.6：改掛怪物左側——原本 right:10px 會壓進右側戰情面板（x 746–994） */
+  left: 10px;
+  top: 118px;
   width: 160px;
   padding: 10px 8px 12px;
   text-align: center;
@@ -2082,10 +2162,11 @@ body.is-dragging #tipbox { display: none !important; }
 }
 .view-stage .board-stage {
   top: 292px;
-  transform: perspective(1300px) rotateX(44deg) scale(.94);
+  /* v1.3.5：透視 44°→24°——後排卡與跳字不再被梯形壓扁，仍保留舞台縱深 */
+  transform: perspective(1300px) rotateX(24deg) scale(.97);
 }
 .view-play .board-stage {
-  top: 116px;
+  top: 112px;   /* v1.3.6：縮圖條移入側欄後，棋盤上移吃滿中央空間 */
   transform: perspective(900px) rotateX(0deg) scale(1);
 }
 .board-catcher {
@@ -2130,7 +2211,8 @@ body.is-dragging #tipbox { display: none !important; }
 .play-tray {
   position: absolute;
   left: 50%;
-  bottom: 2px;
+  /* v1.3.6：底部安全邊距 16px——手牌與「🎒 道具」按鈕不貼視窗底邊、不切邊 */
+  bottom: 16px;
   width: 1000px;
   margin-left: -500px;
   padding: 0 26px;
@@ -2144,7 +2226,7 @@ body.is-dragging #tipbox { display: none !important; }
   text-align: left;
   color: #3f6f9b;
 }
-.play-main { display: flex; gap: 14px; align-items: flex-start; }
+.play-main { display: flex; gap: 14px; align-items: flex-start; justify-content: center; }
 .play-side {
   position: relative;
   display: flex;
@@ -2498,6 +2580,21 @@ h1, h2, #end-title, #cycle-title { text-shadow: 4px 4px 0 #a9c6e2; }
 .pack .pack-name { font-size: 12px; font-weight: bold; margin: 3px 0 1px; }
 .pack .pack-desc { font-size: 9px; line-height: 1.3; opacity: .92; }
 .pack .pack-price { font-size: 13px; font-weight: bold; margin-top: 4px; text-shadow: 1px 1px 0 rgba(0,0,0,.35); }
+/* 秘術卡包標籤（v1.3.7）：一句話點出綠卡的三種價值，前期看到就知道該不該存錢 */
+.pack .pack-tag {
+  margin-top: 4px;
+  padding: 2px 5px;
+  font-size: 8px;
+  line-height: 1.35;
+  font-weight: bold;
+  letter-spacing: .3px;
+  color: #ffffff;
+  background: rgba(0, 0, 0, .3);
+  border: 1px solid rgba(255, 255, 255, .6);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .25);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .pack.disabled { opacity: .45; cursor: not-allowed; }
 .pack.disabled:hover { transform: none; }
 .pack.blue   { background: var(--blue); }
@@ -2588,3 +2685,402 @@ h1, h2, #end-title, #cycle-title { text-shadow: 4px 4px 0 #a9c6e2; }
   font-size: 13px;
 }
 
+
+  /* ===== v1.3.0 爽感強化：連鎖計數／過載蓄力骰（全畫面震動已移除） ===== */
+  /* 連鎖計數：戰鬥畫面上方中央，「連鎖 ×N」隨落地彈跳、音調遞升 */
+#chain-counter {
+  position: fixed;
+  left: 50%;
+  top: 14%;
+  transform: translate(-50%, -50%);
+  z-index: 830;
+  pointer-events: none;
+  font-size: 26px;
+  font-weight: 900;
+  color: #ffc2cc;
+  text-shadow: 0 0 6px #d6253d, 2px 2px 0 #06182b, -2px -2px 0 #06182b, 2px -2px 0 #06182b, -2px 2px 0 #06182b;
+  opacity: 0;
+  transition: opacity .18s ease-out;
+  letter-spacing: 1px;
+}
+#chain-counter.show { opacity: 1; }
+#chain-counter.chain-big {
+  font-size: 34px;
+  color: #ff8a6b;
+  text-shadow: 0 0 10px #d6253d, 2px 2px 0 #06182b, -2px -2px 0 #06182b, 2px -2px 0 #06182b, -2px 2px 0 #06182b;
+}
+@keyframes chainPop {
+  0% { transform: translate(-50%, -50%) scale(1.5); }
+  55% { transform: translate(-50%, -50%) scale(.92); }
+  100% { transform: translate(-50%, -50%) scale(1); }
+}
+#chain-counter.chain-pop { animation: chainPop .22s ease-out; }
+
+  /* 過載蓄力骰（primed）：紅框＋紅色光暈呼吸。
+     光暈走 opacity 動畫（合成層處理，不再用 filter——filter 每幀重繪會拖累整體 FPS） */
+.card.primed {
+  position: relative;
+  outline: 3px solid #d6253d;
+  outline-offset: -1px;
+}
+.card.primed::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(214, 37, 61, .30);
+  pointer-events: none;
+  animation: primedPulse 1s ease-in-out infinite;
+}
+@keyframes primedPulse {
+  0%, 100% { opacity: .25; }
+  50% { opacity: .85; }
+}
+
+  /* 過載蓄力骰的引爆角標 */
+.card .primed-tag {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  font-size: 13px;
+  filter: drop-shadow(1px 1px 0 #06182b);
+}
+
+  /* ===== v1.3.1 數字卡種類提示：特殊骰家族邊框＋像素小圖示 ===== */
+  /* 家族分類：複製系紫／蓄能系金／混沌系青綠／穩定輸出銀／血怒紅；純骰維持原樣 */
+.card.number.fam-copy  { border-color: #a05ce0; }
+.card.number.fam-charge { border-color: #ffc25e; }
+.card.number.fam-chaos { border-color: #3ec6a8; }
+.card.number.fam-stable { border-color: #cfe0ee; }
+.card.number.fam-blood { border-color: #d6253d; }
+
+  /* 卡面左上角的骰子種類小圖示（手牌／商店／牌組卡面通用） */
+.dice-icon {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+.dice-icon .px-icon { width: 14px; height: 14px; display: block; }
+
+  /* 蓄力骰蓄能進度角標（⚡N/2）；過載時改由 primed 紅光＋💥表示 */
+.charge-tag {
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  font-size: 10px;
+  color: #ffc25e;
+  text-shadow: 1px 1px 0 #06182b;
+  pointer-events: none;
+}
+
+  /* 棋盤格：特殊骰內框色（不動格子尺寸，只加 inset 光暈） */
+.cell.fam-copy  { box-shadow: inset 0 0 0 2px #a05ce0; }
+.cell.fam-charge { box-shadow: inset 0 0 0 2px #ffc25e; }
+.cell.fam-chaos { box-shadow: inset 0 0 0 2px #3ec6a8; }
+.cell.fam-stable { box-shadow: inset 0 0 0 2px #cfe0ee; }
+.cell.fam-blood { box-shadow: inset 0 0 0 2px #d6253d; }
+.cell.fam-copy.frozen, .cell.fam-charge.frozen,
+.cell.fam-chaos.frozen, .cell.fam-stable.frozen, .cell.fam-blood.frozen {
+  box-shadow: none;
+}
+
+  /* ===== v1.3.2 熔合預覽面板＋配方一覽 ===== */
+.merge-preview {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 900;
+  max-width: 92vw;
+  background: #101c33;
+  border: 3px solid var(--gold);
+  box-shadow: 5px 5px 0 var(--ink-soft);
+  padding: 10px 14px;
+  color: #fff;
+}
+.merge-preview .mp-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--gold);
+}
+.merge-preview .mp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.merge-preview .mp-slot { position: relative; }
+.merge-preview .mp-tag {
+  text-align: center;
+  font-size: 10px;
+  color: #cfe0ee;
+  margin-bottom: 2px;
+}
+.merge-preview .mp-tag.main { color: var(--gold); font-weight: 900; }
+.merge-preview .mp-op { font-size: 18px; font-weight: 900; color: var(--gold); }
+.merge-preview .mp-out .card { outline: 3px solid var(--gold); outline-offset: 1px; }
+.merge-preview .mp-note {
+  margin: 8px 0 6px;
+  font-size: 11px;
+  color: #cfe0ee;
+}
+.merge-preview .mp-btns { display: flex; gap: 8px; justify-content: center; }
+.merge-preview .mp-btns button {
+  font-size: 12px;
+  padding: 6px 14px;
+}
+.merge-preview .mp-btns button:disabled { opacity: .45; }
+#merge-swap-btn { outline: 2px solid #ffc25e; }
+
+  /* 配方一覽按鈕（熔合畫面） */
+.recipe-btn {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  padding: 5px 12px;
+}
+
+  /* 配方一覽彈窗 */
+.recipe-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 920;
+  background: rgba(6, 24, 43, .92);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 24px 12px;
+  overflow-y: auto;
+}
+.recipe-modal .rm-title {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--gold);
+}
+.recipe-modal .rm-list {
+  width: min(560px, 92vw);
+  background: #101c33;
+  border: 3px solid var(--ink);
+  padding: 8px 10px;
+}
+.recipe-modal .rm-line {
+  font-size: 12px;
+  color: #cfe0ee;
+  padding: 3px 2px;
+  border-bottom: 1px dashed rgba(111, 154, 199, .25);
+}
+.recipe-modal .rm-line.order-sensitive { color: #ffc25e; font-weight: 700; }
+/* v1.3.7：綠色秘術卡配方——綠框＋綠底，在長長一串配方裡一眼找到 */
+.recipe-modal .rm-legend {
+  margin: 0 0 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--green-light, #51cf66);
+  overflow-wrap: anywhere;
+}
+.recipe-modal .rm-line.green {
+  margin: 5px 0;
+  padding: 4px 6px;
+  color: #d9f7e4;
+  font-weight: 700;
+  background: rgba(47, 158, 68, .18);
+  border: 2px solid var(--green, #2f9e44);
+  border-bottom: 2px solid var(--green, #2f9e44);   /* 蓋掉一般配方的虛線底線 */
+}
+.recipe-modal .rm-line.green.order-sensitive { color: #ffe08a; }
+.recipe-modal button {
+  margin-top: 12px;
+  font-size: 13px;
+  padding: 8px 22px;
+}
+
+/* ============================================================
+ * v1.3.5 戰情側欄（怪物特性卡＋聖物欄）＋出牌鏡頭怪物縮圖條＋機制卡徽章
+ * ============================================================ */
+#battle-side {
+  position: absolute;
+  right: 6px;
+  top: 0;
+  width: 248px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 5;
+}
+.side-card {
+  background: #dfe9f4;
+  border: 3px solid var(--ink);
+  box-shadow: inset 2px 2px 0 #d3e2f1, inset -2px -2px 0 #a9c6e2, 3px 3px 0 var(--ink-soft);
+  padding: 5px 8px 6px;
+}
+.side-title {
+  margin: 0 0 3px;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: #3f6f9b;
+  border-bottom: 2px solid #a9c6e2;
+  padding-bottom: 2px;
+}
+/* 特性卡內排版：左邊 3×3 陣型縮圖、右邊特性文字，並排（文字不再另佔一整條） */
+.side-trait-flex {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+/* 全畫面唯一的怪物特性文字節點（原本舞台紫框底部那條長框已移除） */
+.monster-trait {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 1px 0 0;
+  font-size: 10px;
+  line-height: 1.5;
+  letter-spacing: .3px;
+  color: #2a5c8a;
+}
+.relic-row {
+  margin: 2px 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: #2a5c8a;
+}
+.relic-row.relic-none { color: #7f97b0; }
+
+/* 怪物 3×3 陣型縮圖：嵌在「怪物特性」卡內與文字並排，兩個鏡頭都看得見
+ * （不再是一條浮在中央、會壓到 4×4 棋盤的橫幅） */
+#monster-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.ms-ava { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; }
+.ms-ava svg, .ms-ava img { width: 100%; height: 100%; image-rendering: pixelated; }
+.ms-board {
+  display: grid;
+  grid-template-columns: repeat(3, 18px);
+  grid-auto-rows: 18px;
+  gap: 2px;
+}
+.mmini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: bold;
+  background: #ffffff;
+  border: 2px solid var(--ink);
+  color: #a02035;
+}
+.mmini.filled { background: #ffd9df; box-shadow: inset 1px 1px 0 #ffffff; }
+.ms-name {
+  margin: 0;
+  max-width: 62px;
+  font-size: 9px;
+  line-height: 1.1;
+  text-align: center;
+  font-weight: bold;
+  color: #a02035;
+}
+
+/* 機制卡效果徽章（手牌＋棋盤）：×2／+3／盾60% 一眼看清強度 */
+.mech-badge {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  font-size: 8px;
+  line-height: 1;
+  font-weight: bold;
+  color: #ffffff;
+  background: var(--ink);
+  border: 1px solid #ffffff;
+  padding: 2px 3px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* ============================================================
+ * v1.3.6 字體大小（選項 → 字體大小）
+ *   js/options.js 只寫 <html data-font-size="sm|md|lg">，--font-scale 由
+ *   :root 附近的屬性表提供；這裡只放大「文字密集且有換行空間」的面板。
+ *   棋盤、手牌卡片、地圖節點這些固定方格刻意不動——文字一放大就會把
+ *   4×4 棋盤與 60px 手牌撐爆，那部分交給 fitScale 的放大上限處理。
+ *   每個選擇器都帶上原本的字級當基準，改了原字級要一起改這裡。
+ * ============================================================ */
+html[data-font-size] .side-title { font-size: calc(10px * var(--font-scale, 1)); }
+html[data-font-size] .monster-trait { font-size: calc(10px * var(--font-scale, 1)); line-height: 1.6; }
+html[data-font-size] .relic-row { font-size: calc(10px * var(--font-scale, 1)); line-height: 1.6; }
+html[data-font-size] .ms-name { font-size: calc(9px * var(--font-scale, 1)); }
+html[data-font-size] .log-title { font-size: calc(11px * var(--font-scale, 1)); }
+html[data-font-size] #log { font-size: calc(11px * var(--font-scale, 1)); line-height: 1.65; }
+html[data-font-size] .opt-label { font-size: calc(12px * var(--font-scale, 1)); }
+html[data-font-size] .opt-btn { font-size: calc(12px * var(--font-scale, 1)); line-height: 1.35; }
+html[data-font-size] .opt-hint,
+html[data-font-size] .options-foot { font-size: calc(11px * var(--font-scale, 1)); line-height: 1.65; }
+html[data-font-size] .hint { font-size: calc(11px * var(--font-scale, 1)); line-height: 1.6; }
+html[data-font-size] .post-shop-title { font-size: calc(15px * var(--font-scale, 1)); }
+html[data-font-size] .post-shop-sub,
+html[data-font-size] .post-shop-result { font-size: calc(12px * var(--font-scale, 1)); line-height: 1.65; }
+html[data-font-size] .post-pack-choice .choice-label { font-size: calc(10px * var(--font-scale, 1)); }
+html[data-font-size] .card-popup-title { font-size: calc(15px * var(--font-scale, 1)); }
+html[data-font-size] .card-popup-desc { font-size: calc(12px * var(--font-scale, 1)); line-height: 1.65; }
+
+/* 手牌徽章只有 1px 的微調空間：卡寬固定（60px／擁擠時 44px），不能跟著放大 */
+html[data-font-size] .mech-badge { font-size: clamp(8px, calc(8px * var(--font-scale, 1)), 9px); }
+/* 戰後商店卡包標籤與配方一覽（v1.3.7）：文字密集、本身會換行，可以跟著放大 */
+html[data-font-size] .pack-tag { font-size: calc(8px * var(--font-scale, 1)); }
+html[data-font-size] .recipe-modal .rm-legend { font-size: calc(11px * var(--font-scale, 1)); }
+html[data-font-size] .recipe-modal .rm-line { font-size: calc(12px * var(--font-scale, 1)); }
+
+/* v1.4.1 補齊第二批消費端：戰鬥 HUD、手牌名稱、融合預覽、教學提示框、
+ * 傷害面板小字、選項標題、確認列、戰報鈕與回合橫幅小字。
+ * 例外保護：棋盤格內的大點數與 .dmg-value／.rb-num 這類「數字顯示」刻意不縮放
+ * ——它們是版位骨架，放大會撐爆 4×4 棋盤與面板，整體大小交給 fitScale。 */
+html[data-font-size] #hud { font-size: calc(12px * var(--font-scale, 1)); }
+html[data-font-size] #confirm-bar .cb-msg { font-size: calc(12px * var(--font-scale, 1)); }
+html[data-font-size] .options-box h3 { font-size: calc(15px * var(--font-scale, 1)); }
+html[data-font-size] #log-btn { font-size: calc(11px * var(--font-scale, 1)); }
+html[data-font-size] .items-empty { font-size: calc(11px * var(--font-scale, 1)); }
+html[data-font-size] .dmg-label,
+html[data-font-size] .dmg-note { font-size: calc(11px * var(--font-scale, 1)); }
+html[data-font-size] .merge-preview .mp-title { font-size: calc(13px * var(--font-scale, 1)); }
+html[data-font-size] .merge-preview .mp-tag { font-size: calc(10px * var(--font-scale, 1)); }
+html[data-font-size] .merge-preview .mp-note { font-size: calc(11px * var(--font-scale, 1)); line-height: 1.65; }
+html[data-font-size] .guide-name { font-size: calc(11px * var(--font-scale, 1)); }
+html[data-font-size] .guide-text { font-size: calc(13px * var(--font-scale, 1)); }
+html[data-font-size] .guide-actions button { font-size: calc(12px * var(--font-scale, 1)); }
+html[data-font-size] #guide-skip { font-size: calc(11px * var(--font-scale, 1)) !important; }
+html[data-font-size] .rb-cap { font-size: calc(10px * var(--font-scale, 1)); }
+html[data-font-size] .rb-unit { font-size: calc(13px * var(--font-scale, 1)); }
+
+/* 手牌名稱：卡寬固定（60px），跟著字體偏好放大但用 clamp 封頂；
+ * 擁擠模式（crowded，44px 卡）刻意維持固定小字——那是防跑版的保護狀態 */
+html[data-font-size] .card .card-name { font-size: clamp(8px, calc(9px * var(--font-scale, 1)), 10px); }
+html[data-font-size] #hand .card .card-name { font-size: clamp(7px, calc(8px * var(--font-scale, 1)), 9px); }
+html[data-font-size] #items .card .card-name { font-size: clamp(7px, calc(8px * var(--font-scale, 1)), 9px); }
+
+/* 大字模式：長字串一律斷行，避免側欄／彈窗被撐出橫向捲軸 */
+.side-card, .monster-trait, .relic-row, .opt-hint, .options-foot,
+.post-shop-sub, .post-shop-result, .card-popup-desc, #log, .hint {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ===== v1.4.3 結算鎖（可看不可動）=====
+ * 結算演出期間 #battle-view 全面鎖互動：不能拖棋盤卡、點手牌、按按鈕，
+ * 防止結算途中誤觸造成盤面狀態錯亂。例外（pointer-events:auto）：
+ *   #board-catcher 棋盤偷看層、#eye-btn 眼睛鈕——玩家隨時能切鏡頭看怪物陣型，
+ *   但這兩條路徑只會「看」，不會動到盤面資料。 */
+#battle-view.is-resolving { pointer-events: none; }
+#battle-view.is-resolving #board-catcher,
+#battle-view.is-resolving #eye-btn { pointer-events: auto; }
+/* 鎖定期間棋盤微暗，讓玩家看得出「盤面已鎖」而不是壞掉 */
+#battle-view.is-resolving .board-stage {
+  opacity: .8;
+  transition: opacity .25s ease-out;
+}

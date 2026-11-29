@@ -3,10 +3,88 @@
 /* ============================================================
  * 【戰鬥：繪製】
  * ============================================================ */
+// 疾風餘勢：本回合「下一個」道具不消耗的機率
+const HASTE_FREE_CHANCE = 0.5;
+// 特殊骰的種類提示（v1.3.1）：家族邊框 class＋像素小圖示＋蓄能進度角標
+// 讓特殊骰跟純骰一眼分得出來，不用滑鼠懸浮看說明
+function diceHintParts(card) {
+  const t = cardTrait(card);
+  if (!t) return { famClass: "", iconHtml: "" };
+  const famClass = t.family ? " fam-" + t.family : "";
+  const iconHtml = t.icon ? `<span class="dice-icon">${pxSvg(t.icon)}</span>` : "";
+  return { famClass, iconHtml };
+}
+
+// 蓄力骰的蓄能進度角標（⚡N/2）；已過載時不顯示（改由 primed 紅光＋💥角標表示）
+function chargeTagHtml(card) {
+  if (card.type !== "number" || card.dice !== "charge" || card.primed) return "";
+  return `<span class="charge-tag">⚡${Math.min(2, card.chargeRounds || 0)}/2</span>`;
+}
+
+/* ============================================================
+ * 【機制卡效果徽章】（v1.3.5）手牌與棋盤上的機制卡直接顯示核心數值
+ *   （×2、+3、盾60% 之類），不用點開詳情就能比較強度
+ * ============================================================ */
+function mechBadgeText(card) {
+  const lv = card.level || 0;
+  const f = (n) => String(Math.round(n * 100) / 100);
+  switch (card.mech) {
+    case "berserk": return "×" + f(2 + lv);
+    case "boost": return "+" + (3 + 2 * lv);
+    case "chain": return "+" + (4 + 2 * lv);
+    case "peak": return "MAX";
+    case "corrode": return "+" + (60 + 20 * lv) + "%";
+    case "spring": return "♥" + (30 + 10 * lv) + "%";
+    case "rowboost": return "列+" + (6 + 3 * lv);
+    case "colossus": return "×" + f(3 + 0.5 * lv);
+    case "bolt": return "+" + (15 + 5 * lv) + "擊";
+    case "sacrifice": return "×" + f(2.5 + 0.25 * lv);
+    case "parity": return "×" + f(2.5 + 0.4 * lv);
+    case "crosshair": return "十+" + (6 + 3 * lv);
+    case "lone_wolf": return "×" + f(4 + 0.5 * lv);
+    case "devourer": return "吞≤10";
+    case "overclock": return "×" + f(2.4 + 0.3 * lv);
+    case "altar": return "盾" + (60 + 20 * lv) + "%";
+    case "railgun": return "+" + (10 + 4 * lv) + "/張";
+    case "synergy_bridge": return "合併";
+    case "amp_tower": return "全+" + (4 + 2 * lv);
+    case "storm_matrix": return "+" + (8 + 2 * lv) + "/張";
+    case "perfect_sync": return "同步";
+    case "void_rift": return "×" + f(2.5 + 0.25 * lv);
+    case "star_cannon": return "+" + (8 + 2 * lv);
+    case "titan": return "×" + f(3.5 + 0.5 * lv);
+    case "heaven_bolt": return "+" + (25 + 5 * lv);
+    case "blood_altar": return "×" + f(3 + 0.25 * lv);
+    case "absolute_order": return "×" + f(2.8 + 0.2 * lv);
+    case "assassin_star": return "×" + f(3 + 0.5 * lv);
+    case "abyss_maw": return "吞×2";
+    case "overclock_core": return "×" + f(2.8 + 0.3 * lv);
+    case "holy_bastion": return "盾" + (100 + 10 * lv) + "%";
+    case "rail_array": return "+" + (12 + 4 * lv) + "/張";
+    case "infinite_loop": return "合併";
+    case "perpetual_core": return "+" + (6 + 2 * lv);
+    case "golden_idol": return "盾" + (80 + 10 * lv) + "%";
+    case "soul_scythe": return "魂25%";
+    case "cornerstone": return "全+" + (5 + 3 * lv);
+    case "fullhouse": return "列+" + (3 + lv);
+    case "diagonal": return "×" + f(2 + 0.4 * lv);
+    case "verdant": return "+" + (4 + 2 * lv);
+    case "thorn": return "×" + f(2.2 + 0.2 * lv);
+    case "clover": return "+" + (6 + 3 * lv);
+    default: return "";
+  }
+}
+
+function mechBadgeHtml(card) {
+  const t = mechBadgeText(card);
+  return t ? `<span class="mech-badge">${t}</span>` : "";
+}
+
 function cardHtml(card) {
   const lv = card.level ? `<span class="lvl">★${card.level}</span>` : "";
   if (card.type === "number") {
-    return `<div class="card number big">${numberFace(card)}${lv}</div>`;
+    const hint = diceHintParts(card);
+    return `<div class="card number big${hint.famClass}">${numberFace(card)}${lv}${hint.iconHtml}${chargeTagHtml(card)}</div>`;
   }
   if (card.type === "curse") {
     return `<div class="card curse big">☠${lv}</div>`;
@@ -14,7 +92,7 @@ function cardHtml(card) {
   if (card.type === "mech") {
     const m = MECHANISMS[card.mech];
     const green = typeof GREEN_MECHS !== "undefined" && GREEN_MECHS.includes(card.mech) ? " green" : "";
-    return `<div class="card mech big${green}">${pxSvg(m.icon)}${lv}<div class="card-name">${m.name}</div></div>`;
+    return `<div class="card mech big${green}">${pxSvg(m.icon)}${lv}${mechBadgeHtml(card)}<div class="card-name">${m.name}</div></div>`;
   }
   const f = FUNC_CARDS[card.func];
   return `<div class="card func big">${pxSvg(f.icon)}${lv}<div class="card-name">${f.name}</div></div>`;
@@ -58,26 +136,38 @@ function useItem(i) {
   }
   battle.itemUsesLeft--;
   const lvl = item.level || 0;
+  // 疾風餘勢：旗標要在效果結算前先取用，否則疾風自己剛設下的旗標會被自己吃掉
+  const hastePerk = battle.hasteFreePending;
+  battle.hasteFreePending = false;
   tutorialEvent("item", item);
 
   if (item.func === "heal") {
-    const amt = 10 + 6 * lvl;
+    let amt = 15 + 8 * lvl;
+    // 急救＋不屈聯動：行動值 ≤30%（與不屈共鳴同門檻）時回復量翻倍並獲得護盾
+    const desper = run.maxAct > 0 && run.act / run.maxAct <= 0.30;
+    if (desper) amt *= 2;
     run.act = Math.min(run.maxAct, run.act + amt);
+    if (desper) {
+      battle.shield += 10;
+      addShieldAura();
+    }
     updateBattleBars(); updateHud();
     flashHpGreen();
     floatNumber("player-avatar", "+" + amt, "heal");
-    log(`💊 治療道具：回復 ${amt} 行動值`);
+    log(`💊 治療道具：回復 ${amt} 行動值${desper ? `（殘血急救 ×2，並獲得 10 護盾）` : ""}`);
   } else if (item.func === "pierce") {
-    const add = 5 + 3 * lvl;
-    battle.roundBonus += add;
-    log(`🎯 狙擊道具：本回合傷害 +${add}`);
+    // 乘算破甲：最終總傷害倍率，且本回合無視怪物減傷（石像鬼）
+    battle.roundPierceMult = Math.round((1.5 + 0.2 * lvl) * 10) / 10;
+    log(`🎯 狙擊道具：本回合總傷害 ×${battle.roundPierceMult}，並無視怪物減傷！`);
   } else if (item.func === "block") {
     battle.roundBlock = true;
     addShieldAura();
     log("🛡️ 格擋道具：本回合怪物攻擊將被抵擋！");
   } else if (item.func === "haste") {
-    battle.itemUsesLeft++;   // 本回合可再使用 1 個道具
-    log("🌬️ 疾風道具：本回合可再使用 1 個道具！");
+    battle.itemUsesLeft++;          // 本回合道具上限 +1
+    battle.hasteFreePending = true; // 下一個道具 50% 不消耗
+    drawCards(2);
+    log("🌬️ 疾風道具：本回合道具上限 +1、抽 2 張牌；下一個使用的道具 50% 機率不消耗！");
   } else if (item.func === "lifesteal") {
     battle.roundLifesteal = true;
     flashHpGreen();
@@ -85,7 +175,7 @@ function useItem(i) {
   } else if (item.func === "expose") {
     battle.roundExpose = true;
     addExposeMark();
-    log("🔻 破防道具：怪物本回合攻擊 -50%");
+    log("🔻 破防道具：怪物本回合攻擊 -50%，且受到傷害 +30%");
   } else if (item.func === "reroll") {
     // 命運重擲：手牌與棋盤上的數字卡全部重擲，並抽牌
     const roll = (c) => {
@@ -179,10 +269,16 @@ function useItem(i) {
     log(`🪙 點石成金：移除「${removed ? cardName(removed) : "無卡可刪"}」，獲得 40 金幣並回復 10 行動值`);
   }
 
-  battle.items.splice(i, 1);
-  // 用完消失：從牌組永久移除
-  const idx = run.deck.findIndex(c => c.uid === item.uid);
-  if (idx >= 0) run.deck.splice(idx, 1);
+  // 疾風餘勢：機率不消耗 → 卡片留在道具欄、牌組也保留，本回合次數一併退還
+  if (hastePerk && Math.random() < HASTE_FREE_CHANCE) {
+    battle.itemUsesLeft++;
+    log("🌬️ 疾風餘勢：這個道具沒有消耗，留在道具欄！");
+  } else {
+    battle.items.splice(i, 1);
+    // 用完消失：從牌組永久移除
+    const idx = run.deck.findIndex(c => c.uid === item.uid);
+    if (idx >= 0) run.deck.splice(idx, 1);
+  }
   updateHud();
   renderBattle();
 }
@@ -211,6 +307,109 @@ function renderItems() {
   });
 }
 
+// v1.4.3：單一棋盤格的 DOM 建構（renderBattle 全量重繪與戰地熔合局部重繪共用同一份邏輯）
+function buildBoardCell(r, c, effByCell, displayMode) {
+  const cell = document.createElement("div");
+  const card = battle.board[r][c];
+  const shape = card ? cardShape(card) : null;
+  const isMulti = !!shape && (shape.w > 1 || shape.h > 1);
+  const isAnchor = !card ? false : !isMulti || (card.anchor && card.anchor.r === r && card.anchor.c === c);
+  // 特殊骰種類提示：棋盤格內框色＋小圖示（v1.3.1）
+  const cellHint = (card && card.type === "number") ? diceHintParts(card) : { famClass: "", iconHtml: "" };
+  cell.className = "cell" + (card ? " filled" : "") + (isMulti ? " multi" : "") +
+    (card && card.type === "mech" ? " mech" : "") +
+    (card && card.type === "mech" && typeof GREEN_MECHS !== "undefined" && GREEN_MECHS.includes(card.mech) ? " green" : "") +
+    cellHint.famClass;
+  // 選了手牌時，空格子輕微發光提示（柔和，不刺眼）
+  if (!card && battle.selectedHandIndex >= 0) cell.classList.add("targetable");
+  // 冰霜法師：凍結格不能放卡
+  if (!card && battle.frozenCells && battle.frozenCells.has(r + "," + c)) {
+    cell.classList.add("frozen");
+    cell.textContent = "❄";
+    cell.setAttribute("data-desc", "被冰霜法師凍結：本回合不能放卡");
+  }
+  if (card) {
+    let liveDesc = "";
+    if (isAnchor) {
+      if (card.type === "number") {
+        const p = effByCell[r + "," + c];
+        const raw = Math.round(p ? p.raw : card.value);
+        const shown = Math.round(p ? p.value : card.value);
+        if (p && shown !== raw) {
+          cell.classList.add("buffed");
+          if (displayMode === "arrow") {
+            // 5 → 10 一行顯示
+            cell.innerHTML = cellHint.iconHtml + `<span class="val-arrow">${raw}→${shown}</span>`;
+          } else if (displayMode === "plain") {
+            // 只顯示結算後數值，不加原值（純骰走 textContent 原路）
+            if (cellHint.iconHtml) cell.innerHTML = cellHint.iconHtml + shown;
+            else cell.textContent = shown;
+          } else {
+            // 大字顯示結算後數值，小字劃掉原始值
+            cell.innerHTML = cellHint.iconHtml + `<span class="val-eff">${shown}</span><span class="val-raw">${raw}</span>`;
+          }
+          liveDesc = ` ／ 本回合實際 ${shown}`;
+        } else {
+          if (cellHint.iconHtml) cell.innerHTML = cellHint.iconHtml + shown;
+          else cell.textContent = shown;
+        }
+      } else if (card.type === "curse") { cell.classList.add("curse-cell"); cell.textContent = "☠"; }
+      else cell.innerHTML = (card.type === "mech"
+        ? pxSvg(MECHANISMS[card.mech].icon) + mechBadgeHtml(card)
+        : pxSvg(FUNC_CARDS[card.func].icon));
+    } else {
+      cell.classList.add("multi-body");
+    }
+    cell.setAttribute("data-desc", cardDesc(card) + liveDesc);
+  }
+  setupPointerDrag(cell, card ? { from: "board", r, c } : null, card,
+    () => { if (battle.board[r][c]) removeFromCell(r, c); else placeOnCell(r, c); });
+  return cell;
+}
+
+// v1.4.3：只重建傳入座標集合的棋盤格（戰地熔合用，避免結算動畫途中整盤 innerHTML 重建造成閃爍）
+// cells：[{r,c}] 或 Set<"r,c">
+function renderBoardCellsAt(cells) {
+  const list = [];
+  if (Array.isArray(cells)) list.push(...cells);
+  else if (cells && cells.forEach) cells.forEach(v => list.push(v));
+  if (!list.length) return;
+  const boardEl = document.getElementById("board");
+  if (!boardEl) return;
+  const displayMode = (typeof OPTIONS !== "undefined" ? OPTIONS.display : "buffed");
+  const preview = displayMode === "off" ? null : previewDamage();
+  const effByCell = {};
+  if (preview) preview.numbers.forEach(n => { effByCell[n.r + "," + n.c] = n; });
+  const seen = new Set();
+  for (const item of list) {
+    const key = (typeof item === "string") ? item : item.r + "," + item.c;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const parts = key.split(",");
+    const r = Number(parts[0]), c = Number(parts[1]);
+    if (!(r >= 0 && r < CONFIG.gridSize && c >= 0 && c < CONFIG.gridSize)) continue;
+    const idx = r * CONFIG.gridSize + c;
+    if (idx >= boardEl.children.length) continue;
+    const fresh = buildBoardCell(r, c, effByCell, displayMode);
+    const old = boardEl.children[idx];
+    // 原格若帶著尚未播完的動畫 class，搬到新格讓特效不中斷（發光／彈跳）
+    if (old && old.classList && typeof old.classList.contains === "function") {
+      ["glow", "pop", "bounce", "merge-pulse"].forEach(cls => {
+        if (old.classList.contains(cls)) fresh.classList.add(cls);
+      });
+    }
+    if (Array.isArray(boardEl.children)) {
+      // 測試環境的假 DOM（children 為陣列）：直接原地替換
+      boardEl.children[idx] = fresh;
+    } else {
+      // 真實瀏覽器：移除舊格後插回原位（append 會排到最後，會破壞棋盤順序）
+      boardEl.removeChild(old);
+      if (boardEl.children.length === idx) boardEl.appendChild(fresh);
+      else boardEl.insertBefore(fresh, boardEl.children[idx]);
+    }
+  }
+}
+
 function renderBattle() {
   renderMonsterInfo();
   // 即時傷害預覽：放下紅色機制卡／使用白色道具後，棋盤上的數字立刻變
@@ -224,55 +423,7 @@ function renderBattle() {
   boardEl.innerHTML = "";
   for (let r = 0; r < CONFIG.gridSize; r++) {
     for (let c = 0; c < CONFIG.gridSize; c++) {
-      const cell = document.createElement("div");
-      const card = battle.board[r][c];
-      const shape = card ? cardShape(card) : null;
-      const isMulti = !!shape && (shape.w > 1 || shape.h > 1);
-      const isAnchor = !card ? false : !isMulti || (card.anchor && card.anchor.r === r && card.anchor.c === c);
-      cell.className = "cell" + (card ? " filled" : "") + (isMulti ? " multi" : "") +
-        (card && card.type === "mech" ? " mech" : "") +
-        (card && card.type === "mech" && typeof GREEN_MECHS !== "undefined" && GREEN_MECHS.includes(card.mech) ? " green" : "");
-      // 選了手牌時，空格子輕微發光提示（柔和，不刺眼）
-      if (!card && battle.selectedHandIndex >= 0) cell.classList.add("targetable");
-      // 冰霜法師：凍結格不能放卡
-      if (!card && battle.frozenCells && battle.frozenCells.has(r + "," + c)) {
-        cell.classList.add("frozen");
-        cell.textContent = "❄";
-        cell.setAttribute("data-desc", "被冰霜法師凍結：本回合不能放卡");
-      }
-      if (card) {
-        let liveDesc = "";
-        if (isAnchor) {
-          if (card.type === "number") {
-            const p = effByCell[r + "," + c];
-            const raw = Math.round(p ? p.raw : card.value);
-            const shown = Math.round(p ? p.value : card.value);
-            if (p && shown !== raw) {
-              cell.classList.add("buffed");
-              if (displayMode === "arrow") {
-                // 5 → 10 一行顯示
-                cell.innerHTML = `<span class="val-arrow">${raw}→${shown}</span>`;
-              } else if (displayMode === "plain") {
-                // 只顯示結算後數值，不加原值
-                cell.textContent = shown;
-              } else {
-                // 大字顯示結算後數值，小字劃掉原始值
-                cell.innerHTML = `<span class="val-eff">${shown}</span><span class="val-raw">${raw}</span>`;
-              }
-              liveDesc = ` ／ 本回合實際 ${shown}`;
-            } else {
-              cell.textContent = shown;
-            }
-          } else if (card.type === "curse") { cell.classList.add("curse-cell"); cell.textContent = "☠"; }
-          else cell.innerHTML = pxSvg(card.type === "mech" ? MECHANISMS[card.mech].icon : FUNC_CARDS[card.func].icon);
-        } else {
-          cell.classList.add("multi-body");
-        }
-        cell.setAttribute("data-desc", cardDesc(card) + liveDesc);
-      }
-      setupPointerDrag(cell, card ? { from: "board", r, c } : null, card,
-        () => { if (battle.board[r][c]) removeFromCell(r, c); else placeOnCell(r, c); });
-      boardEl.appendChild(cell);
+      boardEl.appendChild(buildBoardCell(r, c, effByCell, displayMode));
     }
   }
 
@@ -286,12 +437,13 @@ function renderBattle() {
     const div = document.createElement("div");
     const lv = card.level ? `<span class="lvl">★${card.level}</span>` : "";
     if (card.type === "number") {
-      div.innerHTML = `<div class="card number ${i === battle.selectedHandIndex ? "selected" : ""}" data-desc="${cardDesc(card)}">${numberFace(card)}${lv}</div>`;
+      const hint = diceHintParts(card);
+      div.innerHTML = `<div class="card number ${i === battle.selectedHandIndex ? "selected" : ""} ${card.primed ? "primed" : ""}${hint.famClass}" data-desc="${cardDesc(card)}${card.primed ? " ／ 💥 過載：打出或自動引爆時 ×3" : ""}">${numberFace(card)}${lv}${hint.iconHtml}${chargeTagHtml(card)}${card.primed ? `<span class="primed-tag">💥</span>` : ""}</div>`;
     } else if (card.type === "curse") {
       div.innerHTML = `<div class="card curse ${i === battle.selectedHandIndex ? "selected" : ""}" data-desc="${cardDesc(card)}">☠${lv}</div>`;
     } else if (card.type === "mech") {
       const m = MECHANISMS[card.mech];
-      div.innerHTML = `<div class="card mech ${card.mech && GREEN_MECHS && GREEN_MECHS.includes(card.mech) ? "green" : ""} ${i === battle.selectedHandIndex ? "selected" : ""}" data-desc="${cardDesc(card)}">${pxSvg(m.icon)}${lv}<div class="card-name">${m.name}</div></div>`;
+      div.innerHTML = `<div class="card mech ${card.mech && GREEN_MECHS && GREEN_MECHS.includes(card.mech) ? "green" : ""} ${i === battle.selectedHandIndex ? "selected" : ""}" data-desc="${cardDesc(card)}">${pxSvg(m.icon)}${lv}${mechBadgeHtml(card)}<div class="card-name">${m.name}</div></div>`;
     } else {
       const f = FUNC_CARDS[card.func];
       div.innerHTML = `<div class="card func ${i === battle.selectedHandIndex ? "selected" : ""}" data-desc="${cardDesc(card)}">${pxSvg(f.icon)}${lv}<div class="card-name">${f.name}</div></div>`;
@@ -308,9 +460,85 @@ function renderBattle() {
   });
   battle.pendingDeal = false;
 
+  // v1.3.5 手牌自動縮放：牌多時縮小卡寬塞進框內，不溢出、不出現原生捲軸
+  fitHandRow(blueRow);
+  fitHandRow(redRow);
+
   renderItems();
   renderMonsterBoard();
+  renderMonsterStrip();   // 出牌鏡頭怪物縮圖條（迷你陣型＋特性）
+  renderBattleSide();     // 戰情側欄（怪物特性卡＋聖物欄）
   updateBattleBars();
+}
+
+/* ============================================================
+ * 【出牌鏡頭怪物縮圖條】（v1.3.5）佈陣時直接看怪物 3×3 陣型與特性，
+ *   不必來回切觀戰鏡頭（次元魔鏡複製最高點數、時鐘守衛限放 3 張等）
+ * ============================================================ */
+function renderMonsterStrip() {
+  const wrap = document.getElementById("monster-strip");
+  if (!wrap) return;
+  const def = MONSTER_TYPES[battle.monsterType];
+  if (!def) { wrap.innerHTML = ""; return; }
+  const extraKey = battle.monsterExtraTrait || null;
+  const extraDef = extraKey
+    ? Object.keys(MONSTER_TYPES).find(k => MONSTER_TYPES[k].trait === extraKey && k !== battle.monsterType)
+    : null;
+  let mini = "";
+  for (let r = 0; r < CONFIG.monsterGridSize; r++) {
+    for (let c = 0; c < CONFIG.monsterGridSize; c++) {
+      const card = battle.monsterBoard[r] && battle.monsterBoard[r][c];
+      mini += `<span class="mmini${card ? " filled" : ""}">${
+        card ? (card.type === "number" ? card.value : "⚙") : ""}</span>`;
+    }
+  }
+  // v1.3.6：縮圖條只留「頭像＋3×3 陣型＋名稱」，特性文字統一由 #monster-trait 顯示，
+  // 避免同一段特性說明在畫面上出現兩次（原本中央橫幅／紫框底部／側欄各一份）
+  wrap.innerHTML =
+    `<span class="ms-ava">${pxSvg(def.icon)}</span>` +
+    `<div class="ms-board">${mini}</div>` +
+    `<p class="ms-name">${extraDef ? def.name + " × " + MONSTER_TYPES[extraDef].name : def.name}</p>`;
+}
+
+/* ============================================================
+ * 【戰情側欄】（v1.3.6）右側單一垂直面板：戰報鈕 → 怪物特性卡 → 聖物欄
+ *   怪物特性文字由 renderMonsterInfo() 寫進 #monster-trait（全畫面唯一一處），
+ *   3×3 陣型縮圖由 renderMonsterStrip() 寫進卡片內的 #monster-strip；
+ *   這裡只負責聖物欄，避免同一段特性說明被兩個函式重複渲染。
+ * ============================================================ */
+function renderBattleSide() {
+  const relicEl = document.getElementById("side-relic-body");
+  if (!relicEl) return;
+  const T = (s) => (typeof I18N !== "undefined" && I18N ? I18N.t(s) : s);
+  const rows = [];
+  // 局內聖物（Run Relics）：精英／BOSS 掉落；滑鼠停留顯示 Tooltip（title）
+  for (const id of (run.relics || [])) {
+    const r = (typeof RELICS !== "undefined") ? RELICS[id] : null;
+    if (r) {
+      rows.push(`<p class="relic-row" title="${T(r.name)}：${T(r.desc)}">${r.icon} ${T(r.name)}</p>`);
+    }
+  }
+  // 商店永久被動（沿用舊聖物欄的顯示，加上 Tooltip）
+  const passiveRows = [];
+  for (const g of (typeof PASSIVE_GOODS !== "undefined" ? PASSIVE_GOODS : [])) {
+    const n = (run.passives && run.passives[g.key]) || 0;
+    if (n > 0) passiveRows.push(`<p class="relic-row" title="${T(g.desc)}">${g.icon} ${T(g.name)} ×${n}</p>`);
+  }
+  const all = rows.concat(passiveRows);
+  relicEl.innerHTML = all.length
+    ? all.join("")
+    : `<p class="relic-row relic-none">尚無聖物（精英／BOSS 掉落；商店可購永久強化）</p>`;
+}
+
+// 手牌行寬度自適應：n 張牌等寬塞進可用寬度（44px 下限；塞不下才縮）
+function fitHandRow(row) {
+  if (!row || !row.style || !row.style.setProperty) return;
+  const count = row.children ? row.children.length : 0;
+  if (!count) return;
+  const MAXW = 716;   // 手牌框內寬上限（1000px 版面 − 側欄與 padding 後的安全值）
+  const w = Math.max(44, Math.min(60, Math.floor((MAXW - 4 * (count - 1)) / count)));
+  row.style.setProperty("--cw", w + "px");
+  if (row.classList) row.classList.toggle("crowded", w < 60);
 }
 
 /* ============================================================
@@ -323,7 +551,9 @@ function previewDamage() {
     warpAdd: battle.warpAdd || 0,
   });
   // 石像鬼：每張卡 -3（至少 1），預覽也要算進去才會跟實際結算一致
-  const reduction = hasMonsterTrait("gargoyle") ? 3 : 0;
+  // 狙擊：本回合無視怪物減傷 → 減傷不計入
+  const pierce = battle.roundPierceMult > 1;
+  const reduction = (hasMonsterTrait("gargoyle") && !pierce) ? 3 : 0;
   const numbers = res.numbers.map(n => ({
     r: n.r,
     c: n.c,
@@ -331,7 +561,13 @@ function previewDamage() {
     value: Math.max(1, Math.round(n.value) - reduction),
   }));
   const base = numbers.reduce((s, n) => s + n.value, 0) + (res.bonus || 0);
-  const itemBonus = battle.roundBonus || 0;
+  // 與 confirmAttack 同一條算式：狙擊乘算 → 破防易傷，兩者都以「額外一擊」送出
+  const pierceBonus = pierce && base > 0
+    ? Math.max(1, Math.round(base * (battle.roundPierceMult - 1))) : 0;
+  const afterPierce = base + pierceBonus;
+  const vulnerable = (battle.roundExpose && afterPierce > 0)
+    ? Math.max(1, Math.round(afterPierce * 0.3)) : 0;
+  const itemBonus = pierceBonus + vulnerable;
   return {
     numbers,
     base,
@@ -363,6 +599,9 @@ function setBattleView(view, opts) {
     }
     if (typeof tutorial !== "undefined" && tutorial.active) refreshGuide();
   }
+  // v1.4.3：切回佈陣鏡頭且不在結算演出中 → 清掉殘留特效（光球／跳字／高亮）。
+  //   結算中偷看（board-catcher）不算：不能誤殺正在飛行/落地的結算特效
+  if (next === "play" && !battle.animating) clearBattleFx();
   renderDamagePanel();
 }
 

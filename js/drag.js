@@ -27,6 +27,7 @@ function clearDragHighlights() {
 }
 
 // 拖曳多格卡時的空間預覽：合法＝綠框、非法＝紅虛線，並對會被機制影響的數字卡加星號
+// v1.3.0：支援 rowcol／all／diag 範圍，超新星骰／過載蓄力骰預覽周圍 8 格濺射對象
 function previewPlacement(card, r, c) {
   const boardEl = document.getElementById("board");
   if (!card || !boardEl || !boardEl.children || !battle.board) return;
@@ -37,18 +38,31 @@ function previewPlacement(card, r, c) {
     const el = boardEl.children[p.r * CONFIG.gridSize + p.c];
     if (el && el.classList) el.classList.add(chk.ok ? "preview-ok" : "preview-bad");
   });
+  // 特殊骰：預覽放置後的濺射／引爆對象（周圍 8 格的數字卡）
+  if (chk.ok && card.type === "number" &&
+      (card.dice === "supernova" || (card.dice === "charge" && card.primed))) {
+    markScopeCells(boardEl, cells, "around");
+    return;
+  }
   if (!chk.ok || card.type !== "mech") return;
   // 機制卡：標出會被吃到的數字卡
-  const params = mechParams(card);
+  markScopeCells(boardEl, cells, (mechParams(card).scope || "around"));
+}
+
+// 依 scope 標出會被影響的數字卡（preview-star）：位置策略看得見
+function markScopeCells(boardEl, cells, scope) {
   for (let rr = 0; rr < CONFIG.gridSize; rr++) {
     for (let cc = 0; cc < CONFIG.gridSize; cc++) {
       const cell = battle.board[rr][cc];
       if (!cell || cell.type !== "number") continue;
       const hit = cells.some(p => {
-        if (params.scope === "row") return p.r === rr;
-        if (params.scope === "col") return p.c === cc;
-        if (params.scope === "cross") return Math.abs(p.r - rr) + Math.abs(p.c - cc) === 1;
-        return Math.abs(p.r - rr) <= 1 && Math.abs(p.c - cc) <= 1;
+        if (scope === "row") return p.r === rr;
+        if (scope === "col") return p.c === cc;
+        if (scope === "rowcol") return p.r === rr || p.c === cc;
+        if (scope === "cross") return Math.abs(p.r - rr) + Math.abs(p.c - cc) === 1;
+        if (scope === "diag") return Math.abs(p.r - rr) === Math.abs(p.c - cc);
+        if (scope === "all") return true;
+        return Math.abs(p.r - rr) <= 1 && Math.abs(p.c - cc) <= 1;   // around（預設）
       });
       if (!hit) continue;
       const el = boardEl.children[rr * CONFIG.gridSize + cc];

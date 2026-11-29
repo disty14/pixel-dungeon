@@ -26,7 +26,6 @@
 <h1>◆ PIXEL DUNGEON ◆</h1>
 
 <div id="hud">
-  <span>AP <span class="val" id="hud-hp"></span></span>
   <span>GOLD <span class="val" id="hud-gold"></span></span>
   <span>DECK <span class="val" id="hud-deck"></span></span>
   <span>FLOOR <span class="val" id="hud-layer"></span></span>
@@ -90,10 +89,27 @@
       </div>
     </div>
 
-    <!-- 右上方：戰鬥日誌（兩個鏡頭都在） -->
-    <div id="log-wrap">
-      <p class="log-title">戰鬥日誌</p>
-      <div id="log"></div>
+    <!-- 右側戰情面板（v1.3.6 排版整修）：戰報鈕在最上方，往下依序是怪物特性卡與聖物欄，
+         三塊等寬同欄，形成一整條垂直面板；日誌展開時往下推，不蓋住卡片 -->
+    <div id="battle-side">
+      <button id="log-btn" title="戰鬥日誌">📜 戰報</button>
+      <div id="log-wrap" class="collapsed">
+        <p class="log-title">戰鬥日誌</p>
+        <div id="log"></div>
+      </div>
+      <div class="side-card" id="side-trait-card">
+        <p class="side-title">👹 怪物特性</p>
+        <div class="side-trait-flex">
+          <!-- 怪物 3×3 陣型縮圖（迷你）：renderMonsterStrip() 繪製，只在這裡出現一次 -->
+          <div id="monster-strip"></div>
+          <!-- 全畫面唯一的怪物特性文字節點：renderMonsterInfo() 寫入 -->
+          <p class="monster-trait" id="monster-trait"></p>
+        </div>
+      </div>
+      <div class="side-card" id="side-relic-card">
+        <p class="side-title">💎 聖物</p>
+        <div id="side-relic-body"></div>
+      </div>
     </div>
 
     <!-- 圖一：聚光燈下的敵人（觀戰／結算鏡頭） -->
@@ -104,7 +120,6 @@
       <div class="stage-enemy">
         <span class="avatar stage-avatar" id="monster-avatar"></span>
         <div id="monster-board"></div>
-        <p class="monster-trait" id="monster-trait"></p>
       </div>
       <div class="damage-panel" id="damage-panel">
         <p class="dmg-label">DAMAGE</p>
@@ -251,6 +266,9 @@
 <script src="js/state.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/options.js"></script>
+<!-- 英文語言包＋翻譯引擎：這兩行與 js/lang-en.js 一起刪掉，遊戲就回純中文 -->
+<script src="js/lang-en.js"></script>
+<script src="js/i18n.js"></script>
 <script src="js/cards.js"></script>
 <script src="js/map.js"></script>
 <script src="js/battle.js"></script>

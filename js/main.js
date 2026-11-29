@@ -55,7 +55,7 @@ loadOptions();
   if (closeBtn) closeBtn.addEventListener("click", () => closeOptions());
 })();
 
-/* ===== 戰鬥雙鏡頭：眼睛回觀戰、點棋盤出牌、道具抽屜 ===== */
+/* ===== 戰鬥雙鏡頭：眼睛回觀戰、點棋盤出牌、道具抽屜、日誌收折 ===== */
 (function bindBattleViews() {
   const eye = document.getElementById("eye-btn");
   if (eye) eye.addEventListener("click", () => setBattleView("stage"));
@@ -65,6 +65,15 @@ loadOptions();
   if (drawer) drawer.addEventListener("click", () => toggleItemDrawer());
   const postClose = document.getElementById("post-shop-close");
   if (postClose) postClose.addEventListener("click", () => closePostShop());
+  // v1.3.5 戰鬥日誌收折：點「📜 戰報」展開／收起
+  const logBtn = document.getElementById("log-btn");
+  const logWrap = document.getElementById("log-wrap");
+  if (logBtn && logWrap) logBtn.addEventListener("click", () => {
+    logWrap.classList.toggle("collapsed");
+    logWrap.classList.toggle("open");
+    const inner = document.getElementById("log");
+    if (inner && !logWrap.classList.contains("collapsed")) inner.scrollTop = inner.scrollHeight;
+  });
 })();
 
 /* ===== 像素頭像初始化 ===== */
@@ -96,6 +105,7 @@ loadOptions();
 /* ===== 啟動：資料初始化後直接啟用主畫面（同步，不播轉場） ===== */
 initRunState();
 activateScreen("title");
+if (typeof I18N !== "undefined") I18N.init();   // 英文模式：載入時套用翻譯
 
 document.getElementById("title-start-btn").addEventListener("click", () => {
   startTutorial();   // 先打教學關卡，教學結束（或跳過）才進地圖

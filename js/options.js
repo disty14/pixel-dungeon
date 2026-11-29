@@ -38,18 +38,35 @@ const OPTION_GROUPS = [
       { value: "quick", name: "快速", desc: "幾乎不播動畫，數字直接跳到結果" },
     ],
   },
+  {
+    key: "lang",
+    label: "語言 / Language",
+    items: [
+      { value: "zh", name: "中文", desc: "繁體中文（預設）" },
+      { value: "en", name: "English", desc: "切換後自動重新載入" },
+    ],
+  },
 ];
 
-const OPTION_DEFAULTS = { fontScale: "md", display: "buffed", settlement: "perCard" };
+const OPTION_DEFAULTS = { fontScale: "md", display: "buffed", settlement: "perCard", lang: "zh" };
 const OPTIONS = { ...OPTION_DEFAULTS };
 
 /* 字體大小偏好：小 1 / 中 1.25 / 大 1.5。
  * 注意：不能把 zoom 直接掛在 body 上——fitScale() 已經用 transform 把介面縮到剛好塞滿視窗，
  * 再疊一層 body zoom 會讓介面超出視窗被裁掉（UI 顯示不完全），固定定位的彈窗也會錯位。
- * 這裡只記錄偏好，實際縮放統一交給 fitScale() 計算（放大上限 = 1.6 × 偏好）。 */
+ * 這裡只記錄偏好，實際縮放統一交給 fitScale() 計算（放大上限 = 1.6 × 偏好）。
+ *
+ * v1.3.6：fitScale 只管「整個介面能放多大」，文字本身另外走 data-font-size——
+ * applyFontScale() 把 <html data-font-size="sm|md|lg"> 寫好，實際的
+ * --font-scale 數值（1 / 1.08 / 1.16）由 css/style.css 的
+ * `html[data-font-size="…"]` 表決定，JS 不再自己算一份，避免兩邊數值走鐘。 */
 const FONT_SCALE_FACTORS = { sm: 1, md: 1.25, lg: 1.5 };
 
+// 把目前的字體偏好套到 <html>（data-font-size）並重新計算介面縮放
 function applyFontScale() {
+  const key = optionValid("fontScale", OPTIONS.fontScale) ? OPTIONS.fontScale : "md";
+  const root = (typeof document !== "undefined" && document.documentElement) || null;
+  if (root) root.setAttribute("data-font-size", key);
   if (typeof scheduleFitScale === "function") scheduleFitScale();   // 依視窗＋字體偏好重新縮放
 }
 
@@ -88,6 +105,11 @@ function setOption(key, value) {
   saveOptions();
   if (key === "fontScale") applyFontScale();   // 立刻套用縮放
   renderOptions();
+  if (key === "lang") {
+    // 語言切換交給 i18n（資料層換語言後，瀏覽器會重新載入）
+    if (typeof I18N !== "undefined") I18N.setLang(value);
+    return;
+  }
   if (battle.active) renderBattle();   // 立刻套用到現在這一局
 }
 

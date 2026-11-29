@@ -22,7 +22,8 @@ const CONFIG = {
   animHitMs: 800,         // 傷害數字停留時間
   animDeathMs: 720,       // 怪物被擊破的死亡演出時間
   // 無盡模式難度成長（每輪 Boss 後 +1 輪）
-  // 血量已改「指數級」增長（見 screens.js scaledMonsterConfig）：小怪每輪 ×1.5~3、Boss ×3~5（隨機浮動）
+  // 血量成長（見 screens.js scaledMonsterConfig）：小怪每輪 ×1.5~3 隨機；
+  // Boss 改「溫和指數」×1.6/輪（v1.3.3——原 ×3~5 隨機讓第 2 輪 450~750 直接撞牆）
   endlessDiceGrowth: 1,       // 每輪怪物骰子上限 +1
   endlessCardGrowth: 2,       // 每幾輪怪物多擺 1 張卡
   endlessGoldGrowth: 0.08,    // 每輪金幣掉落 +8%（經濟降溫：回收站接手後期消耗）
@@ -30,7 +31,10 @@ const CONFIG = {
   minDeckSize: 4,             // 刪牌服務至少保留的牌組張數
   shopRemovePrice: 30,        // 商店「刪牌」服務價格
   shopMergePrice: 45,         // 商店「熔合」服務價格
-  greenPackChance: 50,        // 戰後商店「秘術包（綠卡）」上架機率（%）：打破憋錢單一最優解
+  greenPackChance: 50,        // 戰後商店「秘術包（綠卡）」上架機率（%）：僅第 1 層適用（第 2 層起必定上架）
+  greenPackFromLayer: 1,      // v1.4.x 綠卡前期管道：從此層（0 起算，1＝第 2 層）起秘術包必定上架、精英獎勵有機率含綠卡
+  eliteGreenChance: 35,       // 第 2 層起精英三選一「整組含至少 1 張綠卡」的機率（%）
+  rainbowGreenChance: 50,     // 彩虹包（60G）開出「綠卡或融合產物」的保底機率（%），沒中才走全池
   restActionPoints: 2,        // 每次造訪休息點可執行的行動數
   screenTransition: false,    // 過場動畫（像素溶解轉場）：暫時關閉，改回 true 即可恢復
 };
@@ -41,14 +45,13 @@ const CONFIG = {
 const MECHANISMS = {
   berserk: { icon: "berserk", name: "狂暴", desc: "周圍數字卡 ×2（每級 +1 倍率）" },
   boost:   { icon: "boost", name: "增幅", desc: "周圍數字卡 +3（每級再 +2）" },
-  chain:   { icon: "chain", name: "連鎖", desc: "周圍每張數字卡 +4 傷害（每級 +2）" },
+  chain:   { icon: "chain", name: "連鎖", desc: "周圍每張數字卡 +4 傷害（每級 +2）；周圍湊滿 4 張時，自身成為引爆波源（餘震 50% 連鎖）" },
   peak:    { icon: "peak", name: "頂尖", desc: "周圍數字卡全部變成其中最高值（每級 +2）" },
   corrode: { icon: "corrode", name: "侵蝕", desc: "周圍數字卡 +60%（每級 +20%）" },
   spring: { icon: "heal", name: "生命之泉", desc: "周圍數字卡總和的 30% 轉為回復行動值（每級 +10%）" },
 
   /* ===== 多格強力卡（w×h 佔多格，req 為放置限制） =====
    * req.adjacentNumber：佔用格旁邊必須有數字卡
-   * req.oncePerBattle：同一張卡每場戰鬥只能放 1 次（放在棋盤上時才計）
    * req.cost：放置時扣行動值
    */
   rowboost: {
@@ -63,8 +66,7 @@ const MECHANISMS = {
   },
   bolt: {
     icon: "bolt", name: "雷擊", w: 1, h: 2,
-    desc: "直接追加 15 傷害（不看骰子）",
-    req: { oncePerBattle: true, text: "每場限 1 次" },
+    desc: "本回合有打出其他機制卡時，直接追加 15 傷害（每級 +5）；單獨上場不會點燃",
   },
   sacrifice: {
     icon: "sacrifice", name: "獻祭", w: 2, h: 1,
@@ -189,6 +191,21 @@ const MECHANISMS = {
     desc: "吞噬正下方數字卡轉為基礎傷害；每回合將總傷害的 25% 轉為永久最大行動值",
   },
 
+  /* ===== 幾何型機制卡（v1.3.0 空間策略強化） ===== */
+  cornerstone: {
+    icon: "peak", name: "角岩王座",
+    desc: "只能放在四個角落；場上所有數字卡 +5（每級 +3）",
+    req: { corner: true, text: "只能放在四個角落" },
+  },
+  fullhouse: {
+    icon: "rowboost", name: "滿員戰鼓",
+    desc: "同一橫列數字卡 +3（每級 +1）；該列補滿 4 格時整列再 ×1.5（每級 +0.25）",
+  },
+  diagonal: {
+    icon: "crosshair", name: "斜光稜鏡",
+    desc: "對角線（↘↗ 兩條）上的數字卡 ×2（每級 +0.4）",
+  },
+
   /* ===== 綠色特殊卡：戰後商店卡包獨家（不進一般獎勵池） ===== */
   verdant: { icon: "boost", name: "翡翠藤蔓", desc: "周圍數字卡 +4（每級 +2），並回復 4 行動值（每級 +2）" },
   thorn:   { icon: "altar", name: "荊棘之心", desc: "周圍數字卡 ×2.2（每級 +0.2），並獲得數字總和 25% 的護盾" },
@@ -201,28 +218,34 @@ const GREEN_MECHS = ["verdant", "thorn", "clover"];
 /* ============================================================
  * 【特殊骰（藍色數字卡的被動特性）】
  * grow：升級時 min/max 各加多少（沒寫就沿用 2/2）
+ * icon：卡面/棋盤的像素小圖示（icons.js 的 PX_GRIDS key）
+ * family：種類提示的家族邊框顏色（copy 紫／charge 金／chaos 青綠／stable 銀／blood 紅）
  * ============================================================ */
 const DICE_TRAITS = {
   twin: {
     name: "雙子骰",
-    desc: "放到棋盤時，手牌還有空位就複製一張同值臨時卡到手牌",
+    desc: "放到棋盤時，手牌還有空位就複製一張同值臨時卡到手牌（每回合最多生 1 張）",
+    icon: "twin", family: "copy",
     grow: { min: 1, max: 1 },
   },
   charge: {
     name: "蓄力骰",
-    desc: "未打出時保留在手牌，每回合基礎值 +3（本場戰鬥累積）",
+    desc: "未打出時保留在手牌，每回合基礎值 +3（本場戰鬥累積）；保留滿 2 個回合後「過載」：打出或自動引爆時數值 ×3；被打中時蓄能層數 -1（最低 0）",
+    icon: "bolt", family: "charge",
     charge: 3,          // 每回合累積量
     growCharge: 2,      // 每級再 +
     grow: { min: 1, max: 2 },
   },
   chaos: {
     name: "不穩定骰",
-    desc: "結算時奇數傷害變 0、偶數 ×1.5",
+    desc: "結算時奇數變 1 並於下回合多抽 1 張牌（落空補償）、偶數 ×1.5",
+    icon: "chaos", family: "chaos",
     grow: { min: 0, max: 3 },
   },
   mirror: {
     name: "鏡像骰",
     desc: "放置時複製正上方那張數字卡的數值（沒有則為 1）",
+    icon: "mirror", family: "copy",
     addPerLevel: 3,
     grow: { min: 0, max: 0 },
   },
@@ -231,31 +254,37 @@ const DICE_TRAITS = {
   precise: {
     name: "精準骰",
     desc: "收窄隨機波動的高下限骰，穩定觸發機制",
+    icon: "crosshair", family: "stable",
     grow: { min: 2, max: 2 },
   },
   heavy: {
     name: "重裝骰",
     desc: "高下限主力輸出骰，配合狂暴／巨像打出穩定重擊",
+    icon: "colossus", family: "stable",
     grow: { min: 2, max: 2 },
   },
   overlord: {
     name: "霸王骰",
     desc: "全遊戲最高基礎面板，單卡即可突破 20 傷害",
+    icon: "peak", family: "stable",
     grow: { min: 2, max: 2 },
   },
   chaos_giant: {
     name: "混沌巨骰",
     desc: "結算時奇數減半（不再歸零）、偶數 ×1.5",
+    icon: "chaos", family: "chaos",
     grow: { min: 0, max: 3 },
   },
   kaleido: {
     name: "萬花筒骰",
-    desc: "放置時複製手牌中點數最高卡的一張臨時複製品",
+    desc: "放置時複製手牌中點數最高卡的一張臨時複製品（每回合最多生 1 張）",
+    icon: "kaleido", family: "copy",
     grow: { min: 1, max: 1 },
   },
   supernova: {
     name: "超新星骰",
-    desc: "未打出時保留手牌每回合 +5；結算時對周圍 8 格數字卡濺射自身點數",
+    desc: "未打出時保留手牌每回合 +5；結算時對周圍 8 格數字卡濺射自身點數，並引爆連鎖波",
+    icon: "supernova", family: "charge",
     charge: 5,
     growCharge: 2,
     grow: { min: 1, max: 2 },
@@ -263,34 +292,38 @@ const DICE_TRAITS = {
   lucky_even: {
     name: "幸運雙數骰",
     desc: "只會擲出偶數，必定觸發 ×1.5",
+    icon: "parity", family: "chaos",
     grow: { min: 0, max: 3 },
   },
   omni_mirror: {
     name: "全向鏡像骰",
     desc: "放置時複製上下左右 4 格中最高數字卡的數值並 +2",
+    icon: "mirror", family: "copy",
     addPerLevel: 2,
     grow: { min: 0, max: 0 },
   },
   dimension_mirror: {
     name: "次元魔鏡",
     desc: "放置時複製全棋盤（含怪物陣型）中最高數字卡的數值並 +5",
+    icon: "mirror", family: "copy",
     addPerLevel: 5,
     grow: { min: 0, max: 0 },
   },
   blood_cannon: {
     name: "血怒魔導砲",
     desc: "放置時扣 5 行動值，本卡點數自動 ×2，且不受「過載」減半影響",
+    icon: "lifesteal", family: "blood",
     grow: { min: 2, max: 2 },
   },
 };
 
 const FUNC_CARDS = {
   block:     { icon: "block", name: "格擋", desc: "抵擋本回合怪物攻擊" },
-  heal:      { icon: "heal", name: "治療", desc: "回復 10 行動值（每級 +6）" },
-  pierce:    { icon: "pierce", name: "狙擊", desc: "本回合傷害 +5（每級 +3）" },
-  haste:     { icon: "haste", name: "疾風", desc: "本回合可再使用 1 個道具" },
+  heal:      { icon: "heal", name: "治療", desc: "回復 15 行動值（每級 +8）；行動值 ≤30% 時回復翻倍並獲得 10 護盾" },
+  pierce:    { icon: "pierce", name: "狙擊", desc: "本回合總傷害 ×1.5（每級 +0.2），且無視怪物減傷" },
+  haste:     { icon: "haste", name: "疾風", desc: "本回合道具上限 +1、抽 2 張牌；下一個道具 50% 不消耗" },
   lifesteal: { icon: "lifesteal", name: "吸血", desc: "本回合傷害的 50% 轉為回復" },
-  expose:    { icon: "expose", name: "破防", desc: "怪物本回合攻擊 -50%" },
+  expose:    { icon: "expose", name: "破防", desc: "怪物本回合攻擊 -50%，且受到傷害 +30%" },
   reroll:    { icon: "reroll", name: "命運重擲", desc: "重擲手牌與棋盤上所有數字卡，並抽 1 張牌（每級多抽 1，上限 3）" },
   warp:      { icon: "warp", name: "空間摺疊", desc: "本回合所有機制卡的判定範圍擴為全棋盤（每級全場數字 +2）" },
   alchemy:   { icon: "alchemy", name: "點金術", desc: "永久移除手牌中最低點數的數字卡，獲得點數 ×4 金幣（每級 +1 倍）" },
@@ -394,6 +427,14 @@ const FUSION_RECIPES = [
   { a: { type: "mech", mech: "synergy_bridge" }, b: { type: "number", dice: "twin" },
     out: { type: "mech", mech: "infinite_loop" } },                                   // 無限迴圈（跨界材料）
 
+  /* ---- 綠色特殊卡（v1.4.x 前期管道：棋盤上就能合出來，findMerge 雙向匹配） ---- */
+  { a: { type: "mech", mech: "boost" }, b: { type: "mech", mech: "spring" },
+    out: { type: "mech", mech: "verdant" } },                                          // 翡翠藤蔓＝增幅＋生命之泉
+  { a: { type: "mech", mech: "berserk" }, b: { type: "mech", mech: "altar" },
+    out: { type: "mech", mech: "thorn" } },                                            // 荊棘之心＝狂暴＋聖光祭壇
+  { a: { type: "mech", mech: "chain" }, b: { type: "mech", mech: "boost" },
+    out: { type: "mech", mech: "clover" } },                                           // 幸運草＝連鎖＋增幅（起手牌組就有的兩張）
+
   /* ---- 功能卡（sheet4）---- */
   { a: { type: "func", func: "block" }, b: { type: "func", func: "expose" },
     out: { type: "func", func: "absolute_counter" } },                                // 絕對反擊
@@ -467,6 +508,10 @@ const CARD_POOL = [
   { type: "mech", mech: "altar" },
   { type: "mech", mech: "railgun" },
   { type: "mech", mech: "synergy_bridge" },
+  // 幾何型機制卡（v1.3.0：角落／滿列／對角線）
+  { type: "mech", mech: "cornerstone" },
+  { type: "mech", mech: "fullhouse" },
+  { type: "mech", mech: "diagonal" },
   // 功能道具（第二批）
   { type: "func", func: "reroll" },
   { type: "func", func: "warp" },

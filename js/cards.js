@@ -173,11 +173,11 @@ function mechParams(card) {
     case "thorn":   return { phase: "mult", mult: Math.round((2.2 + 0.2 * lvl) * 10) / 10, shieldRate: 0.25 };
     case "clover":  return { phase: "special", perCard: 6 + 3 * lvl, flat: 6 + 3 * lvl };
     case "peak":    return { phase: "special", setToMax: true, plus: 2 * lvl };
-    case "chain":   return { phase: "special", perCard: 4 + 2 * lvl };
+    case "chain":   return { phase: "special", perCard: 4 + 2 * lvl, chainWave: true };
     // 多格強力卡（第一批）
     case "rowboost":  return { phase: "add", add: 6 + 3 * lvl, scope: "row" };
     case "colossus":  return { phase: "mult", mult: 3 + 0.5 * lvl, scope: "around" };
-    case "bolt":      return { phase: "special", flat: 15 + 5 * lvl };
+    case "bolt":      return { phase: "special", flat: 15 + 5 * lvl, firstMech: true };
     case "sacrifice": return { phase: "mult", mult: 2.5 + 0.25 * lvl, scope: "around" };
     // 條件型 / 幾何型機制卡
     case "parity":    return { phase: "mult", mult: Math.round((2.5 + 0.4 * lvl) * 10) / 10, fallback: 1.5, parity: true };
@@ -208,6 +208,10 @@ function mechParams(card) {
     case "perpetual_core": return { phase: "special", perCard: 6 + 2 * lvl, scope: "around" };
     case "golden_idol":    return { phase: "special", shieldRate: 0.8 + 0.1 * lvl };
     case "soul_scythe":    return { phase: "special", devour: true, lifestealMax: 0.25 };
+    // 幾何型機制卡（v1.3.0 空間策略強化）
+    case "cornerstone": return { phase: "add", add: 5 + 3 * lvl, scope: "all" };
+    case "fullhouse":   return { phase: "add", add: 3 + lvl, scope: "row", rowFillMult: Math.round((1.5 + 0.25 * lvl) * 100) / 100 };
+    case "diagonal":    return { phase: "mult", mult: Math.round((2 + 0.4 * lvl) * 10) / 10, scope: "diag" };
     default:        return { phase: "special" };
   }
 }
@@ -222,21 +226,26 @@ function calculateDamage(board, opts) {
   const o = opts || {};
   const N = board.length;
 
-  // 數字卡（含特殊骰被動：不穩定骰奇數→0、偶數 ×1.5）
+  // 數字卡（含特殊骰被動：不穩定骰奇數→1 並抽 1 張牌、偶數 ×1.5）
   const numbers = [];
+  let chaosLucky = 0;      // 不穩定骰奇數補償：結算後要抽的牌數
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       const cell = board[r][c];
       if (!cell || cell.type !== "number") continue;
       const raw = cell.value;
-      const eff = cell.dice === "chaos"
-        ? (raw % 2 === 0 ? Math.round(raw * 1.5) : 0)
-        : cell.dice === "chaos_giant"
-          ? (raw % 2 === 0 ? Math.round(raw * 1.5) : Math.floor(raw / 2))
-          : cell.dice === "lucky_even"
-            ? Math.round(raw * 1.5)
-            : raw;
-      numbers.push({ r, c, uid: cell.uid, dice: cell.dice || null, raw, base: eff, value: eff });
+      let eff;
+      if (cell.dice === "chaos") {
+        if (raw % 2 === 0) eff = Math.round(raw * 1.5);
+        else { eff = 1; chaosLucky++; }   // 奇數落空變 1，結算後每張補抽 1 張牌
+      } else if (cell.dice === "chaos_giant") {
+        eff = raw % 2 === 0 ? Math.round(raw * 1.5) : Math.floor(raw / 2);
+      } else if (cell.dice === "lucky_even") {
+        eff = Math.round(raw * 1.5);
+      } else {
+        eff = raw;
+      }
+      numbers.push({ r, c, uid: cell.uid, dice: cell.dice || null, primed: !!cell.primed, raw, base: eff, value: eff });
     }
   }
 
@@ -271,6 +280,7 @@ function calculateDamage(board, opts) {
         if (scope === "col") return cells.some(p => p.c === n.c);
         if (scope === "rowcol") return cells.some(p => p.r === n.r || p.c === n.c);
         if (scope === "cross") return cells.some(p => Math.abs(p.r - n.r) + Math.abs(p.c - n.c) === 1);
+        if (scope === "diag") return cells.some(p => Math.abs(p.r - n.r) === Math.abs(p.c - n.c));
         return cells.some(p => Math.abs(p.r - n.r) <= 1 && Math.abs(p.c - n.c) <= 1);
       };
       const affected = numbers.filter(inRange);
@@ -316,7 +326,18 @@ function calculateDamage(board, opts) {
           if (inCross(m, a)) a.value = Math.round(a.value * m.params.crossMult);
         }
       }
-      m.note = `+${m.params.add}${m.params.crossAdd ? `（十字再 +${m.params.crossAdd}）` : ""}${m.params.crossMult ? `（交點 ×${m.params.crossMult}）` : ""}`;
+      // 滿員戰鼓：放置的橫列補滿 4 格 → 該列數字再乘 rowFillMult（幾何完成獎勵）
+      if (m.params.rowFillMult) {
+        let filled = 0;
+        for (let c2 = 0; c2 < N; c2++) if (board[m.r][c2]) filled++;
+        if (filled >= N) {
+          for (const a of m.affected) a.value = Math.round(a.value * m.params.rowFillMult);
+          m.note = `+${m.params.add}，橫列補滿再 ×${m.params.rowFillMult}`;
+        } else {
+          m.note = `+${m.params.add}（橫列 ${filled}/${N}，補滿再 ×${m.params.rowFillMult}）`;
+        }
+      }
+      if (!m.note) m.note = `+${m.params.add}${m.params.crossAdd ? `（十字再 +${m.params.crossAdd}）` : ""}${m.params.crossMult ? `（交點 ×${m.params.crossMult}）` : ""}`;
     }
     // 翡翠藤蔓：加成同時回復生命（周圍要有數字卡才生效）
     if (m.params.healFlat && m.affected.length) {
@@ -332,6 +353,9 @@ function calculateDamage(board, opts) {
   let shield = 0;     // 聖光祭壇轉出的護盾
   let soulStealMax = 0;  // 噬魂死神：總傷害轉永久最大生命比例
   const devour = [];  // 吞噬者要永久移除的卡
+  // 狂暴堆疊（v1.3.0 對賭）：場上 2 張以上狂暴 → 每張倍率再 +1（×2 變 ×3），
+  // 交換條件是怪物該回合攻擊 +50%（battle-flow 依 result.berserkStacked 加成）
+  const berserkStacked = mechs.filter(m => m.key === "berserk").length >= 2;
   for (const m of mechs) {
     if (m.phase !== "mult") continue;
     if (m.params.parity) {
@@ -352,7 +376,12 @@ function calculateDamage(board, opts) {
         m.note = `周圍 ${m.affected.length} 張，無效`;
       }
     } else {
-      m.note = `×${m.mult}`;
+      if (m.key === "berserk" && berserkStacked) {
+        m.mult = m.mult + 1;   // 堆疊：×(2+級) → ×(3+級)
+        m.note = `雙狂暴 ×${m.mult}（怪物反噬 +50%）`;
+      } else {
+        m.note = `×${m.mult}`;
+      }
     }
     // 絕對秩序：先把周圍數字歸正為偶數（奇數 +1）
     if (m.params.evenize) {
@@ -379,8 +408,13 @@ function calculateDamage(board, opts) {
       m.note += `，複製最低點臨時卡 ${low.value}`;
     }
     if (m.params.chill) {
-      m.affected.forEach(n => { if (n.uid != null) chill.push(n.uid); });
-      m.note = `周圍 ${m.affected.length} 張將冷卻`;
+      // 過載保險絲（聖物）：冷卻被保險絲吸收，數字卡不會減半
+      if (typeof hasRelic === "function" && hasRelic("fuse")) {
+        m.note = "保險絲吸收冷卻";
+      } else {
+        m.affected.forEach(n => { if (n.uid != null) chill.push(n.uid); });
+        m.note = `周圍 ${m.affected.length} 張將冷卻`;
+      }
     }
   }
 
@@ -410,8 +444,20 @@ function calculateDamage(board, opts) {
       }
     }
     if (m.params.flat) {
-      m.bonus += m.params.flat;
-      m.note = m.note || `直接 +${m.params.flat}`;
+      // 雷擊（v1.3.2）：每回合首次打出的機制卡會點燃它——
+      // 棋盤每回合清空，所以「場上有其他機制卡」＝本回合打出過；單獨上場不點燃
+      if (m.params.firstMech) {
+        const fired = mechs.some(x => x !== m);
+        if (fired) {
+          m.bonus += m.params.flat;
+          m.note = `機制卡共鳴 → +${m.params.flat}`;
+        } else {
+          m.note = "本回合沒有其他機制卡，未點燃";
+        }
+      } else {
+        m.bonus += m.params.flat;
+        m.note = m.note || `直接 +${m.params.flat}`;
+      }
     }
     if (m.params.plusPerMech) {
       const add = m.params.plusPerMech * mechCount;
@@ -497,13 +543,66 @@ function calculateDamage(board, opts) {
       m.note = m.note || "總傷害 25% 轉永久最大生命";
     }
     if (m.params.chill) {
-      m.note = `周圍 ${m.affected.length} 張將冷卻`;
+      // 過載保險絲（聖物）：冷卻被保險絲吸收，數字卡不會減半
+      if (typeof hasRelic === "function" && hasRelic("fuse")) {
+        m.note = "保險絲吸收冷卻";
+      } else {
+        m.affected.forEach(n => { if (n.uid != null) chill.push(n.uid); });
+        m.note = `周圍 ${m.affected.length} 張將冷卻`;
+      }
     }
   }
 
   // 取整並加總（每一步都已取整，這裡是最後保險）
   numbers.forEach(n => n.value = Math.round(n.value));
+
+  /* ④ 引爆波（v1.3.0 規則級連鎖）：超新星骰／過載蓄力骰（primed）引爆
+   *    → 周圍 8 格數字卡發「餘震」＝最終值 50%（每格整場限一次）
+   *    → 衝擊波沿著被掃到的數字卡繼續傳遞（第 2 波掃它們的鄰居）→ 連鎖最多 3 波
+   *    動畫層依 detonations 逐波追射（見 battle-flow），音調隨連鎖遞升 */
+  const detonations = [];
+  {
+    const echoed = new Set();
+    let front = numbers.filter(n => n.value > 0 &&
+      (n.dice === "supernova" || (n.dice === "charge" && n.primed)));
+    // 連鎖（v1.3.2）：周圍湊滿 4 張數字卡 → 自身也成為引爆波源
+    // （讓前期的加法卡也能玩到引爆爽感，不用等到融合出超新星）
+    for (const m of mechs) {
+      if (m.params.chainWave && m.affected.length >= 4) {
+        front.push({ r: m.r, c: m.c, value: 0, dice: "chain" });
+      }
+    }
+    for (let wave = 1; wave <= 3 && front.length; wave++) {
+      const targets = [];
+      const next = [];
+      for (const src of front) {
+        for (const t of numbers) {
+          if (t === src || t.value <= 0) continue;
+          if (Math.abs(t.r - src.r) > 1 || Math.abs(t.c - src.c) > 1) continue;
+          const key = t.r * 100 + t.c;
+          if (echoed.has(key)) continue;
+          echoed.add(key);
+          targets.push({ r: t.r, c: t.c, value: Math.max(1, Math.round(t.value * 0.5)), dice: t.dice || null });
+          next.push(t);   // 衝擊波透過這張卡繼續往外傳
+        }
+      }
+      if (targets.length) {
+        detonations.push({
+          wave,
+          sources: front.map(s => ({ r: s.r, c: s.c, value: s.value, dice: s.dice || null })),
+          targets,
+        });
+      }
+      front = next;
+    }
+  }
+  const detonationDamage = detonations.reduce(
+    (s, d) => s + d.targets.reduce((x, t) => x + t.value, 0), 0);
+
   const bonus = mechs.reduce((s, m) => s + m.bonus, 0);
-  const total = Math.round(numbers.reduce((s, n) => s + n.value, 0) + bonus);
-  return { total, bonus, numbers, mechs, shield, devour, chill, heal, tempCards, soulStealMax };
+  const total = Math.round(numbers.reduce((s, n) => s + n.value, 0) + bonus + detonationDamage);
+  return {
+    total, bonus, numbers, mechs, shield, devour, chill, heal, tempCards, soulStealMax,
+    detonations, detonationDamage, berserkStacked, chaosLucky,
+  };
 }
