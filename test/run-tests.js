@@ -3989,9 +3989,11 @@ const TEST_CODE = `
     setBoardLift(true);
     ok("雙態：拿起時無 is-gauntlet class", !view.classList.contains("is-gauntlet"));
     eq("雙態：拿起時按鈕文字", document.getElementById("lift-btn")._text, "👁️ 放下棋盤");
+    eq("雙態：拿起時 aria-pressed", document.getElementById("lift-btn").attributes["aria-pressed"], "false");
     setBoardLift(false);
     ok("雙態：放下時掛 is-gauntlet class", view.classList.contains("is-gauntlet"));
     eq("雙態：放下時按鈕文字", document.getElementById("lift-btn")._text, "✋ 拿起棋盤");
+    eq("雙態：放下時 aria-pressed", document.getElementById("lift-btn").attributes["aria-pressed"], "true");
     const epCellA = buildBoardCell(0, 0, {}, "off");
     ok("跳出演出：敵棋本體包 .ep-fig", epCellA.innerHTML.indexOf("ep-fig") >= 0);
     // 確認攻擊 → 自動放下；renderBattle（下一回合）自動收回拿起
@@ -4291,9 +4293,9 @@ const TEST_CODE = `
     [screensSrc.indexOf("log-btn") >= 0 && screensSrc.indexOf("ping") >= 0,
       "screens.js log() 有新訊息閃爍提示"],
     [css.indexOf("rotateX(24deg)") < 0, "CSS 觀戰鏡頭透視已移除（一鏡到底恆為 0deg）"],
-    [/id="monster-hp-wrap"[\s\S]{0,500}id="damage-panel"/.test(html) &&
-      /damage-panel[\s\S]{0,400}position: relative/.test(css),
-      "v1.5.1 DAMAGE 面板浮動在怪物血條下方（一鏡到底不再躲舞台）"],
+    [/id="side-relic-card"[\s\S]{0,600}id="damage-panel"/.test(html) &&
+      css.indexOf("#battle-view.is-resolving .damage-panel { display: block; }") >= 0,
+      "v1.5.3 DAMAGE 框在右側欄聖物卡下方、僅結算期間顯示（不壓棋盤與敵棋）"],
     [css.indexOf("width: fit-content") >= 0 && css.indexOf("scrollbar-width: none") >= 0,
       "CSS 手牌框 fit-content＋藏原生捲軸"],
     [css.indexOf("var(--cw, 60px)") >= 0, "CSS 手牌卡寬 --cw 自動縮放"],
@@ -4587,11 +4589,25 @@ const TEST_CODE = `
       "index.html 放下棋盤鈕在確認攻擊上方"],
     [css.indexOf("#battle-view.is-gauntlet .board-stage") >= 0 &&
       css.indexOf("#battle-view.is-gauntlet .cell.enemy-pawn .ep-fig") >= 0 &&
-      css.indexOf("translateY(calc(-54px * var(--r, 0) - 50px))") >= 0,
+      css.indexOf("translateY(calc(-54px * var(--r, 0) - 58px))") >= 0,
       "CSS 放下態：棋盤下傾＋敵棋依欄位跳出並排（ep-fig／--r）"],
+    [/\.board-stage \{[^}]*transform-origin: top center;/.test(css) &&
+      /#battle-view\.is-gauntlet \.board-stage \{\s*top: 187px;\s*transform: perspective\(900px\) rotateX\(16deg\) scale\(\.95\);/
+        .test(css),
+      "v1.5.4 放下態棋盤下沉 75px（top 187／900px 透視／.95）＋手牌半收折讓出空間"],
+    [css.indexOf("#battle-view.is-gauntlet #hand") >= 0 &&
+      css.indexOf("#battle-view.is-gauntlet .play-hint") >= 0 &&
+      css.indexOf("translateY(42%) scale(.85)") >= 0 &&
+      css.indexOf("#battle-view.is-gauntlet .play-side") < 0,
+      "v1.5.4 放下態手牌與提示列貼底半收折，右側 .play-side 按鈕不變形"],
     [css.indexOf(".damage-panel { display: none; }") >= 0 &&
-      css.indexOf("#battle-view.is-gauntlet .damage-panel { display: block; }") >= 0,
-      "CSS DAMAGE 框僅放下／結算階段浮現"],
+      css.indexOf(".damage-panel.guide-focus { display: block; }") >= 0 &&
+      css.indexOf("#battle-view.is-gauntlet .damage-panel") < 0,
+      "v1.5.3 DAMAGE 框預設隱藏、僅確認攻擊結算期間浮現"],
+    [css.indexOf("#battle-view.is-gauntlet .cell.enemy-pawn svg { width: 60px; height: 60px;") >= 0 &&
+      css.indexOf("#battle-view.is-gauntlet .ep-fig .enemy-atk") >= 0 &&
+      /#battle-view\.is-gauntlet \.ep-fig \.enemy-atk \{[^}]*top: -17px;/.test(css),
+      "v1.5.4 放下態敵棋放大到 60px＋攻擊徽章懸浮頭頂"],
     [css.indexOf(".play-hint { padding-left: 331px; }") >= 0,
       "CSS 操作提示左緣對齊 5×5 棋盤"],
     [css.indexOf("h1 { text-shadow: none; }") >= 0,

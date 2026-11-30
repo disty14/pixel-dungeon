@@ -484,6 +484,7 @@ h1, h2, .hint, .log-title, .title-sub, .title-hint,
   padding: 6px;
   background: #dfe9f4;
   border: 3px solid var(--ink);
+  transition: transform .45s cubic-bezier(.2, .8, .25, 1);   /* v1.5.4：放下態半收折的轉場（收起時同樣平滑回彈） */
   box-shadow: inset 2px 2px 0 #d3e2f1, inset -2px -2px 0 #a9c6e2;
 }
 .hand-row {
@@ -2381,12 +2382,13 @@ body.is-dragging #tipbox { display: none !important; }
 /* v1.3.6 去重疊：舞台紫框底部那條「特性說明長框」已移除，
  * 特性文字只保留右側「怪物特性」卡一處（見 #battle-side .monster-trait）。 */
 
-/* 傷害面板（v1.5.1 一鏡到底）：從觀戰舞台搬到「怪物血條下方」浮動顯示，
-   不再跟著 #stage-scene 一起顯隱——結算數字隨時看得見 */
+/* 傷害面板（v1.5.3）：住在右側欄「聖物」卡下方（#battle-side 第 5 個區塊），
+ *   跟著側欄垂直 flex 排版＝寬度自動等於 248px、永遠不會壓到棋盤或跳出的敵棋。
+ *   何時顯示由檔尾「DAMAGE 總傷害框」規則決定（僅結算演出期間）。 */
 .damage-panel {
-  position: relative;   /* 跟著 .bv-monster 排版（血條正下方），不再絕對定位 */
-  width: 160px;
-  margin: 4px 0 0;
+  position: static;
+  width: auto;
+  margin: 0;
   padding: 6px 8px 8px;
   text-align: center;
   background: #dfe9f4;
@@ -2421,13 +2423,16 @@ body.is-dragging #tipbox { display: none !important; }
   color: #3f6f9b;
 }
 
-/* ===== 棋盤（v1.5.0 一鏡到底：恆為正面立起的 5×5 主戰場） ===== */
+/* ===== 棋盤（v1.5.0 一鏡到底：恆為正面立起的 5×5 主戰場） =====
+ * v1.5.3：transform-origin 固定 top center——放下（交鋒）狀態把 top 往下推 53px
+ *   並縮放時，收縮只往「下」吃掉空間，棋盤上緣精準停在 stage 高度算好的位置。 */
 .board-stage {
   position: absolute;
   left: 50%;
   width: 288px;
   margin-left: -144px;
   top: 112px;
+  transform-origin: top center;
   transform: perspective(900px) rotateX(0deg) scale(1);
   transition: opacity .25s ease-out;
   z-index: 4;
@@ -2450,6 +2455,7 @@ body.is-dragging #tipbox { display: none !important; }
   margin: 0 0 3px;
   font-size: 11px;
   text-align: left;
+  transition: transform .45s cubic-bezier(.2, .8, .25, 1), opacity .45s ease-out;   /* v1.5.4：放下態提示列一同收折 */
   color: #3f6f9b;
 }
 .play-main { display: flex; gap: 14px; align-items: flex-start; justify-content: center; }
@@ -3382,7 +3388,7 @@ html[data-font-size] #hand .card .card-name { font-size: clamp(8px, calc(10px * 
   100% { box-shadow: inset 0 0 0 2px rgba(255, 59, 59, .35), 0 0 0 rgba(255, 59, 59, 0); }
 }
 
-/* ===== v1.5.2 怪物頭像並排＋DAMAGE 框僅放下時浮現＋提示對齊 ===== */
+/* ===== v1.5.3 怪物頭像並排＋DAMAGE 框只在結算期間浮現＋提示對齊 ===== */
 /* 怪物頭像搬進 bv-top 資訊列（比照玩家側），舞台上方空間清空 */
 #monster-avatar {
   width: 28px;
@@ -3391,9 +3397,12 @@ html[data-font-size] #hand .card .card-name { font-size: clamp(8px, calc(10px * 
   vertical-align: middle;
 }
 #monster-avatar .px-icon { width: 26px; height: 26px; }
-/* DAMAGE 總傷害框：佈陣（拿起）時隱藏，僅「放下／結算」階段的交鋒舞台浮現 */
+/* DAMAGE 總傷害框：預設隱藏（佈陣、手動放下棋盤檢視時都看不到），
+ *   只有按下「確認攻擊」後的結算演出期間（.is-resolving）才在右側欄聖物卡下方浮現；
+ *   .guide-focus 是教學導覽講到 DAMAGE 那一步的臨時露出，避免箭頭指向隱形節點。 */
 .damage-panel { display: none; }
-#battle-view.is-gauntlet .damage-panel { display: block; }
+#battle-view.is-resolving .damage-panel { display: block; }
+.damage-panel.guide-focus { display: block; }
 /* 操作提示左緣對齊 5×5 棋盤（棋盤 286px 置中；1000px 佈局 → 偏移 331px），不再壓到左側行動值直條 */
 .play-hint { padding-left: 331px; }
 
@@ -3408,17 +3417,34 @@ html[data-font-size] #hand .card .card-name { font-size: clamp(8px, calc(10px * 
   padding: 10px 4px;
 }
 #lift-btn:hover { background: var(--blue-raised); }
-.board-stage { transition: transform .45s cubic-bezier(.2, .8, .25, 1); }
-/* 放下：手牌與提示收起、可熔合面板收起（交鋒時不看佈陣資訊） */
-#battle-view.is-gauntlet #hand,
-#battle-view.is-gauntlet .play-hint,
+/* top 一起轉場：放下時棋盤整塊往下沉，不會瞬間跳位 */
+.board-stage { transition: transform .45s cubic-bezier(.2, .8, .25, 1), top .45s cubic-bezier(.2, .8, .25, 1); }
+/* 放下（.is-gauntlet）＝棋盤下沉＋敵棋放大並排的「交鋒」狀態。
+ *   v1.5.4：手牌區（#hand）與操作提示列（.play-hint）改成「貼底半收折」——
+ *   底緣固定不動、整塊往下讓並微縮，牌面上半部（點數）仍清楚可見，
+ *   把手牌上方原本佔掉的垂直空間讓給下沉的棋盤。
+ *   右下角「👁️ 放下棋盤」與「確認攻擊」（.play-side）完全不變形、不位移，
+ *   兩態座標一致；操作鎖定仍只由 .is-resolving 負責。 */
 #battle-view.is-gauntlet #battle-fusion-hints { display: none; }
-/* 放下：棋盤微幅下傾收縮，站在交鋒舞台 */
+#battle-view.is-gauntlet #hand {
+  transform: translateY(42%) scale(.85);
+  transform-origin: bottom center;
+}
+#battle-view.is-gauntlet .play-hint {
+  transform: translateY(42%) scale(.9);
+  transform-origin: bottom left;
+  opacity: .78;
+}
+/* 放下：棋盤整塊往下沉 75px（top 112 → 187）＋桌面微傾透視與 0.95 收縮。
+ *   怪物血條下緣 y 68 → 棋盤上緣 187 ＝ 約 119px 舞台帶，放大到 60px 的敵棋站得下
+ *   且不頂到血條；收縮（origin top center）讓棋盤下緣落在 y 415，
+ *   恰好停在被收折後的手牌上緣，手牌只切掉最底約 1/4。 */
 #battle-view.is-gauntlet .board-stage {
-  transform: perspective(1100px) rotateX(16deg) scale(.95);
+  top: 187px;
+  transform: perspective(900px) rotateX(16deg) scale(.95);
 }
 /* 敵棋本體（.ep-fig）：拿起＝站在盤內格；放下＝依原欄位跳出並排到棋盤正後方舞台線。
-   每列位移 -(r×54px) - 50px —— 48px 格＋6px gap，讓所有列收斂到同一條線，
+   每列位移 -(r×54px) - 58px —— 48px 格＋6px gap，讓所有列收斂到同一條線，
    欄位（col）不變 → 天然依原始欄位並排；盤內原格留虛線佔位。 */
 .cell.enemy-pawn { position: relative; overflow: visible; }
 .ep-fig {
@@ -3438,6 +3464,17 @@ html[data-font-size] #hand .card .card-name { font-size: clamp(8px, calc(10px * 
 #battle-view.is-gauntlet .cell.enemy-pawn .ep-fig {
   position: absolute;
   inset: 0;
-  transform: translateY(calc(-54px * var(--r, 0) - 50px));
+  transform: translateY(calc(-54px * var(--r, 0) - 58px));
   z-index: 9;   /* 浮出棋盤與舞台底層，仍低於提示面板 */
+}
+/* 放下態放大立繪：26px → 60px（約 1.25 格高），頭頂懸浮攻擊力徽章。
+ *   立繪以格心為軸向上下各溢出 6px，60px ＋ 徽章 13px 仍落在血條（y 68）
+ *   與棋盤上緣（y 187）之間的 119px 舞台帶內，兩邊都不壓。 */
+#battle-view.is-gauntlet .cell.enemy-pawn svg { width: 60px; height: 60px; opacity: 1; }
+#battle-view.is-gauntlet .ep-fig .enemy-atk {
+  right: 50%;
+  bottom: auto;
+  top: -17px;
+  transform: translateX(50%);
+  font-size: clamp(10px, calc(11px * var(--font-scale, 1)), 13px);
 }
