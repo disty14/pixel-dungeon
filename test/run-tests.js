@@ -896,6 +896,7 @@ const TEST_CODE = `
     battle.board = newBoard();
     battle.monsterType = "warden";
     battle.frozenCells = new Set();   // 冰霜法師剛凍結的格子會讓這裡隨機失敗
+    battle.enemyPieces = [];         // v1.6.1：中腹陣型會佔到 (1,1)/(2,2)，本段固定座標場景須自清
     battle.placedThisRound = 3;
     ok("時鐘守衛：第 4 張放不下", !canPlaceAt(probe, 0, 0).ok);
     eq("時鐘守衛上限 3 張", monsterCardLimit(), 3);
@@ -1147,7 +1148,7 @@ const TEST_CODE = `
   /* ===== 18. 音效 ===== */
   {
     const keys = Object.keys(SFX_SYNTH).sort().join(",");
-    eq("音效：12 個合成音效", keys, "block,crit,defeat,hit,hurt,pickup,place,putdown,round,slay,thump,victory");
+    eq("音效：13 個合成音效（v1.5.6 新增 fuse）", keys, "block,crit,defeat,fuse,hit,hurt,pickup,place,putdown,round,slay,thump,victory");
     ok("音效：SFX_FILES 已接上音源包（14 個 key）",
       Object.keys(SFX_FILES).length === 14 &&
       Object.keys(SFX_FILES).every(k => SFX_FILES[k] === "assets/audio/" + k + ".wav"));
@@ -2609,6 +2610,7 @@ const TEST_CODE = `
     const fB = makeCard({ type: "mech", mech: "boost" });
     const fS = makeCard({ type: "mech", mech: "spring" });
     run.deck = [fB, fS];
+    battle.enemyPieces = [];   // v1.6.1：中腹陣型可能佔到 (0,0)/(0,1)，本段固定座標場景須自清
     battle.board[0][0] = fB;
     battle.board[0][1] = fS;
     renderBattle();
@@ -2685,12 +2687,16 @@ const TEST_CODE = `
     startBattle("normal");
     eq("敵棋：第 5 層生成 5 顆", battle.enemyPieces.length, 5);
     ok("敵棋：全部帶 owner=enemy", battle.enemyPieces.every(p => p.owner === "enemy"));
-    ok("敵棋：站位只佔列 0～1（列 2~4 淨空）",
-      battle.enemyPieces.every(p => p.r <= 1));
+    ok("敵棋：陣型滲透中腹（至少 1 顆 row ≥ 1）",
+      battle.enemyPieces.some(p => p.r >= 1));
+    ok("敵棋：row 4 全淨空（玩家安全起手區）",
+      battle.enemyPieces.every(p => p.r <= 3));
     const occupied = new Set(battle.enemyPieces.map(p => p.r + "," + p.c));
     eq("敵棋：無重疊站位", occupied.size, 5);
-    ok("敵棋：保證 2×2 完整空間",
-      [[2, 2], [2, 3], [3, 2], [3, 3]].every(([r, c]) => !enemyAt(r, c)));
+    const rep5 = boardSafetyReport(battle.enemyPieces.map(p => [p.r, p.c]));
+    ok("敵棋：防卡死保底 ≥18 空格（實際 " + rep5.emptyCount + "）", rep5.emptyCount >= 18);
+    ok("敵棋：至少一組相鄰空格可熔合", rep5.hasAdjacentPair === true);
+    ok("敵棋：保留至少 1 塊完整 2×2 空區", rep5.hasBlock2x2 === true);
     eq("敵棋：每顆血量＝ceil(總血/5)",
       battle.enemyPieces[0].maxHp, Math.ceil(battle.monsterMaxHp / 5));
     eq("敵棋：聚合血量＝各棋加總", battle.monsterHp, battle.enemyPieces.reduce((s, p) => s + p.hp, 0));
@@ -2739,9 +2745,35 @@ const TEST_CODE = `
     battle.board[2][2] = berserkC; berserkC.anchor = { r: 2, c: 2 };
     eq("光環：狂暴 ×2（6+3 → 18）", enemyEffectiveAttack(battle.enemyPieces[0]), 18);
     ok("光環：⚠️ 判定——增幅會波及敵棋", mechAffectsEnemy(boostC, 0, 0) === true);
-    ok("光環：生命之泉不在無差別清單",
-      !ENEMY_AURA_MECHS.includes("spring") && !ENEMY_AURA_MECHS.includes("sacrifice"));
+    ok("光環：生命之泉不在無差別清單（獻祭 v1.5.6 起對敵方生效）",
+      !ENEMY_AURA_MECHS.includes("spring") && ENEMY_AURA_MECHS.includes("sacrifice"));
     battle.board = newBoard();
+    // ===== v1.5.6 我方機制卡敵我兩方生效：新納入機制的敵方側換算 =====
+    {
+      const savedPiece = battle.enemyPieces[0];
+      const ep = battle.enemyPieces[0] = { id: "epX", owner: "enemy", r: 2, c: 2, attack: 6, hp: 30, maxHp: 30, icon: "monster", alive: true };
+      const put = (r, c, mech) => { const cd = makeCard({ type: "mech", mech }); battle.board[r][c] = cd; cd.anchor = { r, c }; return cd; };
+      put(1, 1, "corrode");
+      eq("敵方生效：侵蝕 ×1.6（6→10）", enemyEffectiveAttack(ep), 10);
+      battle.board[1][1] = null;
+      put(4, 4, "cornerstone");
+      eq("敵方生效：角岩王座全場 +5（6→11）", enemyEffectiveAttack(ep), 11);
+      battle.board[4][4] = null;
+      put(0, 2, "crosshair");
+      eq("敵方生效：十字狙擊距離2不波及", enemyEffectiveAttack(ep), 6);
+      battle.board[0][2] = null;
+      put(2, 1, "crosshair");
+      eq("敵方生效：十字狙擊正左 +6（6→12）", enemyEffectiveAttack(ep), 12);
+      battle.board[2][1] = null;
+      put(2, 0, "rowboost");
+      eq("敵方生效：戰列強化同列 +6（6→12）", enemyEffectiveAttack(ep), 12);
+      battle.board[2][0] = null;
+      put(1, 1, "lone_wolf");
+      eq("敵方生效：孤狼周圍0張數字卡無效", enemyEffectiveAttack(ep), 6);
+      battle.board[1][1] = null;
+      battle.enemyPieces[0] = savedPiece;
+      battle.board = newBoard();
+    }
     // amp_tower：周圍 +4、正上下左右再 +4 → 放在敵棋正上方：6+8=14
     const towerC = makeCard({ type: "mech", mech: "amp_tower" });
     battle.board[0][1] = towerC; towerC.anchor = { r: 0, c: 1 };
@@ -3699,7 +3731,10 @@ const TEST_CODE = `
       (document.body.children || []).every(k => String(k.className || "").indexOf("fx-merge-ring") < 0));
     const fxPromise = playFieldMergeFx();
     const ghostCount = (document.getElementById("board").children || []).reduce((n, cell) =>
-      n + (cell.children || []).filter(k => String(k.className || "").indexOf("fuse-ghost") >= 0).length, 0);
+      n + (cell.children || []).filter(k => {
+        const cn = String(k.className || "");
+        return cn.indexOf("fuse-slider") >= 0 || cn.indexOf("fuse-ghost") >= 0;   // v1.5.6 殘影升級為滑動體
+      }).length, 0);
     ok("融合演出：材料殘影掛在棋盤格內", ghostCount >= 1);
     await fxPromise;
     eq("融合演出：播完清掉 pendingMergeFx", battle.pendingMergeFx, null);
@@ -3952,7 +3987,8 @@ const TEST_CODE = `
     eq("光環預覽：無差別光環掃到相鄰敵棋", warned, 1);
     const warnCell = document.getElementById("board").children[0];   // (0,0)
     ok("光環預覽：敵格掛 enemy-warning 脈動", warnCell.classList.contains("enemy-warning"));
-    ok("光環預覽：徽章即時顯示 6→12", warnCell.innerHTML.indexOf("6→12") >= 0);
+    ok("光環預覽：主數字顯示加成後 12（上下雙層排版）", warnCell.innerHTML.indexOf("ep-atk-main") >= 0 && warnCell.innerHTML.indexOf(">12<") >= 0);
+    ok("光環預覽：主數字下方小字對照原值 6", warnCell.innerHTML.indexOf("ep-atk-base") >= 0 && warnCell.innerHTML.indexOf(">6<") >= 0);
     ok("光環預覽：6→12 帶 warn 紅字樣式", warnCell.innerHTML.indexOf("enemy-atk warn") >= 0);
     hideEnemyAuraPreview();
     ok("光環預覽：移開還原紅框", !warnCell.classList.contains("enemy-warning"));
@@ -3966,8 +4002,8 @@ const TEST_CODE = `
     // ④ 沒注入 enemyValueAt → 走 AI 3 的核心算式（enemyEffectiveAttack：狂暴 ×2 → 6→12）
     showEnemyAuraPreview(berserk, 1, 1);
     const warnCell2 = document.getElementById("board").children[0];
-    ok("光環預覽：核心算式接手（狂暴 6→12）",
-      warnCell2.classList.contains("enemy-warning") && warnCell2.innerHTML.indexOf("6→12") >= 0);
+    ok("光環預覽：核心算式接手（狂暴 6→12 雙層排版）",
+      warnCell2.classList.contains("enemy-warning") && warnCell2.innerHTML.indexOf("ep-atk-main") >= 0 && warnCell2.innerHTML.indexOf(">12<") >= 0);
     hideEnemyAuraPreview();
     battle.hand = [];
     battle.enemyPieces = [];
@@ -4048,6 +4084,172 @@ const TEST_CODE = `
     ok("教學記憶：看過後不再自動彈出", tutorialShouldAutoStart() === false);
     delete globalThis.localStorage;
     ok("教學記憶：沒有 localStorage 也不報錯（視為沒看過）", tutorialShouldAutoStart() === true);
+  }
+
+  /* ===== v1.6.0 敵方紫色卡牌（AI 3）：拿起＝紫卡、放下＝立繪＋敵軍數字／機制卡 ===== */
+  {
+    battle.board = newBoard();
+    battle.phase = "PLANNING";
+    battle.animating = false;
+    battle.gameOver = false;
+    battle.hand = [];
+    battle.selectedHandIndex = -1;
+    battle.frozenCells = new Set();
+
+    // ① 拿起狀態：格子裡是紫色卡面（與玩家手牌同規格的框體），立繪先收起來
+    battle.enemyPieces = [
+      { id: "ep0", owner: "enemy", r: 0, c: 1, attack: 5, hp: 9, maxHp: 9, icon: "monster", alive: true },
+    ];
+    const numCell = buildBoardCell(0, 1, {}, "off");
+    const numHtml = String(numCell.innerHTML);
+    ok("紫卡：拿起狀態渲染卡面 .ep-card", numHtml.indexOf("ep-card ep-card-num") >= 0);
+    ok("紫卡：數字卡卡面中央是大號點數", numHtml.indexOf('ep-num-value">5<') >= 0);
+    ok("紫卡：同一份 DOM 內保留立繪 .ep-fig（放下時才顯示）", numHtml.indexOf("ep-fig") >= 0);
+    ok("紫卡：敵格一樣不可互動（零監聽）", Object.keys(numCell.listeners || {}).length === 0);
+    ok("紫卡：data-desc 說明是敵方數字卡",
+      String(numCell.getAttribute("data-desc")).indexOf("敵方數字卡") >= 0);
+
+    // ② 雙態切換：放下＝同時掛 .board-down 與 .is-gauntlet（CSS 據此換立繪）
+    const cardView = document.getElementById("battle-view");
+    setBoardLift(false);
+    ok("紫卡：放下狀態掛 .board-down", cardView.classList.contains("board-down"));
+    ok("紫卡：放下狀態同時保留 .is-gauntlet（既有契約）", cardView.classList.contains("is-gauntlet"));
+    setBoardLift(true);
+    ok("紫卡：拿起狀態兩個 class 都摘掉",
+      !cardView.classList.contains("board-down") && !cardView.classList.contains("is-gauntlet"));
+
+    // ③ 敵方數字卡吃敵方機制卡增益（八鄰域，加法／乘法都真的算進攻擊）
+    const eNum = { id: "n0", owner: "enemy", r: 2, c: 2, attack: 5, hp: 9, maxHp: 9, icon: "monster", alive: true };
+    const eBoost = { id: "m0", owner: "enemy", r: 2, c: 3, kind: "mech", mech: "boost", attack: 1, hp: 9, maxHp: 9, icon: "monster", alive: true };
+    const eBerserk = { id: "m1", owner: "enemy", r: 1, c: 2, kind: "mech", mech: "berserk", attack: 1, hp: 9, maxHp: 9, icon: "monster", alive: true };
+    const eFrost = { id: "m2", owner: "enemy", r: 3, c: 2, kind: "mech", mech: "frost", attack: 1, hp: 9, maxHp: 9, icon: "monster", alive: true };
+    const eFar = { id: "m3", owner: "enemy", r: 0, c: 0, kind: "mech", mech: "boost", attack: 1, hp: 9, maxHp: 9, icon: "monster", alive: true };
+
+    battle.enemyPieces = [eNum];
+    eq("敵方機制卡：沒有機制卡時＝原始攻擊", enemyEffectiveAttack(eNum), 5);
+    battle.enemyPieces = [eNum, eBoost];
+    eq("敵方機制卡：敵方增幅 +3 真的加進攻擊", enemyEffectiveAttack(eNum), 8);
+    battle.enemyPieces = [eNum, eBerserk];
+    eq("敵方機制卡：敵方狂暴 ×1.5（四捨五入）", enemyEffectiveAttack(eNum), 8);
+    battle.enemyPieces = [eNum, eFrost];
+    eq("敵方機制卡：冰霜凍結 +2", enemyEffectiveAttack(eNum), 7);
+    battle.enemyPieces = [eNum, eBoost, eBerserk];
+    eq("敵方機制卡：加法與乘法疊加（(5+3)×1.5）", enemyEffectiveAttack(eNum), 12);
+    battle.enemyPieces = [eNum, eFar];
+    eq("敵方機制卡：超出八鄰域不生效", enemyEffectiveAttack(eNum), 5);
+    eq("敵方機制卡：機制卡彼此不互相加成", enemyEffectiveAttack(Object.assign({}, eBoost)), 1);
+    battle.enemyPieces = [eNum, Object.assign({}, eBoost, { alive: false })];
+    eq("敵方機制卡：陣亡後增益消失", enemyEffectiveAttack(eNum), 5);
+
+    // ④ 玩家無差別光環與敵方機制卡並存（同一條 enemyEffectiveAttack 算式）
+    battle.enemyPieces = [eNum];
+    battle.board[2][3] = makeCard({ type: "mech", mech: "boost" });
+    eq("敵方數字卡：玩家增幅光環同樣 +3", enemyEffectiveAttack(eNum), 8);
+    battle.board = newBoard();
+
+    // ⑤ 敵方機制卡的卡面與說明
+    battle.enemyPieces = [eNum, eBoost];
+    const mechCell = buildBoardCell(2, 3, {}, "off");
+    const mechHtml = String(mechCell.innerHTML);
+    ok("紫卡：機制卡渲染 .ep-card-mech", mechHtml.indexOf("ep-card-mech") >= 0);
+    ok("紫卡：機制卡角標寫出 +3", mechHtml.indexOf('ep-mech-badge">+3<') >= 0);
+    ok("紫卡：機制卡卡面有名稱「敵方增幅」", mechHtml.indexOf("敵方增幅") >= 0);
+    ok("紫卡：機制卡 data-desc 帶完整效果說明",
+      String(mechCell.getAttribute("data-desc")).indexOf("相鄰的敵方數字卡攻擊 +3") >= 0);
+    ok("紫卡：enemyMechDef 取得機制卡定義", enemyMechDef(eBoost).name === "敵方增幅");
+    eq("紫卡：數字卡的 enemyMechDef 為 null", enemyMechDef(eNum), null);
+
+    // ⑥ 生成配置：第 2 層起配發機制卡、BOSS 2 張（第 1 場教學維持全數字卡）
+    const layerBefore = run.layer;
+    battle.monsterType = battle.monsterType || "slime";
+    battle.monsterMaxHp = 30;
+    run.layer = 1;
+    spawnEnemyPieces({ cardsMin: 2, cardsMax: 2, diceMax: 6, powerMul: 1 }, "normal");
+    eq("紫卡：第 1 場（教學）全是數字卡",
+      battle.enemyPieces.filter(p => p.kind === "mech").length, 0);
+    run.layer = 2;
+    spawnEnemyPieces({ cardsMin: 3, cardsMax: 3, diceMax: 6, powerMul: 1 }, "normal");
+    eq("紫卡：第 2 層配發 1 張敵方機制卡",
+      battle.enemyPieces.filter(p => p.kind === "mech").length, 1);
+    run.layer = 5;
+    spawnEnemyPieces({ cardsMin: 5, cardsMax: 5, diceMax: 6, powerMul: 1 }, "boss");
+    eq("紫卡：BOSS 配發 2 張敵方機制卡",
+      battle.enemyPieces.filter(p => p.kind === "mech").length, 2);
+    run.layer = layerBefore;
+
+    battle.enemyPieces = [];
+    battle.board = newBoard();
+    syncMonsterHpFromPieces();
+  }
+
+  /* ===== v1.6.1 敵方戰術干擾陣型 ===== */
+  {
+    eq("陣型：共 5 種戰術模板", ENEMY_FORMATIONS.length, 5);
+    ok("陣型：每種都有名稱與中腹 slot",
+      ENEMY_FORMATIONS.every(f => f.name && f.slots.some(([r]) => r >= 1)));
+    ok("陣型：五種戰術意圖齊備",
+      ["梅花釘子陣", "中路封鎖陣", "雙翼夾擊陣", "前哨護衛陣", "錯位棋盤格陣"]
+        .every(n => ENEMY_FORMATIONS.some(f => f.name === n)));
+
+    // 每個陣型 × 3~5 顆：座標唯一、不越過 row 4、安全檢查全過
+    let planBad = [];
+    for (const f of ENEMY_FORMATIONS) {
+      for (const n of [3, 4, 5]) {
+        const pos = planEnemySlots(n, f, false);
+        const uniq = new Set(pos.map(([r, c]) => r + "," + c));
+        const rep = boardSafetyReport(pos);
+        if (pos.length !== n || uniq.size !== n ||
+            pos.some(([r]) => r > 3) || rep.emptyCount < 18 ||
+            !rep.hasAdjacentPair || !rep.hasBlock2x2) {
+          planBad.push(f.id + "/" + n);
+        }
+      }
+    }
+    ok("陣型：各模板 3~5 顆都合法且過安全檢查" + (planBad.length ? "（" + planBad.join(",") + "）" : ""),
+      planBad.length === 0);
+
+    // 實戰生成：多層多怪物型態，絕不全部回到 row 0
+    const layerBefore = run.layer;
+    const typeBefore = battle.monsterType;
+    let flat = 0, midless = 0, unsafE = 0;
+    for (const type of ["slime", "goblin", "gargoyle", "warden"]) {
+      for (const lv of [2, 3, 4, 5]) {
+        battle.monsterType = type;
+        run.layer = lv;
+        spawnEnemyPieces({ cardsMin: 3, cardsMax: 3, diceMax: 6, powerMul: 1 }, "normal");
+        const pos = battle.enemyPieces.map(q => [q.r, q.c]);
+        const rep = boardSafetyReport(pos);
+        if (pos.every(([r]) => r === 0)) flat++;
+        if (!pos.some(([r]) => r >= 1)) midless++;
+        if (rep.emptyCount < 18 || !rep.hasAdjacentPair) unsafE++;
+      }
+    }
+    eq("陣型：16 次生成沒有一場全擠在 row 0", flat, 0);
+    eq("陣型：16 次生成都有中腹干擾格", midless, 0);
+    eq("陣型：16 次生成都符合防卡死條件", unsafE, 0);
+
+    // 機制卡核心：四周至少緊貼 1 顆敵方數字卡（增益真的吃得到）
+    run.layer = 4;
+    battle.monsterType = "goblin";
+    spawnEnemyPieces({ cardsMin: 5, cardsMax: 5, diceMax: 6, powerMul: 1 }, "normal");
+    const mech = battle.enemyPieces.find(q => q.kind === "mech");
+    const neighbors = mech ? battle.enemyPieces.filter(q => q !== mech &&
+      Math.abs(q.r - mech.r) <= 1 && Math.abs(q.c - mech.c) <= 1 && q.kind === "number").length : 0;
+    ok("陣型：機制卡四周緊貼敵方數字卡（" + neighbors + " 顆）", neighbors >= 1);
+
+    // 牌庫含 2×2 多格卡 → 安全檢查強制留完整 2×2
+    const deckBefore = run.deck;
+    run.deck = [makeCard({ type: "number", min: 5, max: 5 }), { uid: "big", type: "number", w: 2, h: 2, value: 7 }];
+    ok("陣型：偵測牌庫 2×2 多格卡", deckHasBlock2x2() === true);
+    const bigPos = planEnemySlots(5, ENEMY_FORMATIONS[1], true);
+    ok("陣型：有 2×2 卡時仍留完整 2×2 空區",
+      boardSafetyReport(bigPos).hasBlock2x2 === true);
+    run.deck = deckBefore;
+    run.layer = layerBefore;
+    battle.monsterType = typeBefore;
+    battle.enemyPieces = [];
+    battle.board = newBoard();
+    syncMonsterHpFromPieces();
   }
 
   return results;
@@ -4235,6 +4437,9 @@ const TEST_CODE = `
   const audioSrc = fs.readFileSync(path.join(ROOT, "js/audio.js"), "utf8");
   const mainSrc = fs.readFileSync(path.join(ROOT, "js/main.js"), "utf8");
   const battleSrc = fs.readFileSync(path.join(ROOT, "js/battle.js"), "utf8");
+  const enemySrc = fs.readFileSync(path.join(ROOT, "js/enemy-board.js"), "utf8");
+  const enemyCssPath = path.join(ROOT, "css/enemy-cards.css");
+  const enemyCss = fs.existsSync(enemyCssPath) ? fs.readFileSync(enemyCssPath, "utf8") : "";
   const jsChecks = [
     [battleUiSrc.indexOf("fitScale") < 0, "js/battle-ui.js 重繪時不再呼叫 fitScale"],
     [mapSrc.indexOf("function scheduleFitScale") >= 0, "js/map.js 有 scheduleFitScale"],
@@ -4433,9 +4638,9 @@ const TEST_CODE = `
       css.indexOf("#battle-view.is-resolving #eye-btn") < 0 &&
       css.indexOf("#battle-view.is-resolving #board-catcher") < 0,
       "CSS 結算鎖：結算期間停用互動（眼睛鈕／偷看層例外已隨一鏡到底移除）"],
-    [/is-resolving \.board-stage \{[\s\S]{0,140}opacity: \.8/.test(css),
-      "CSS 結算鎖：棋盤微暗提示（opacity .8）"],
-    [/is-resolving \.board-stage \{[\s\S]{0,120}opacity: \.8;[\s\S]{0,90}transition: opacity \.25s ease-out;/.test(css) &&
+    [/is-resolving \.board-stage \{[\s\S]{0,140}opacity: 1/.test(css),
+      "CSS 結算鎖：棋盤不變暗（opacity 1）"],
+    [/is-resolving \.board-stage \{[\s\S]{0,120}opacity: 1;[\s\S]{0,90}transition: opacity \.25s ease-out;/.test(css) &&
       css.indexOf("top .52s cubic-bezier(.2, .8, .25, 1),\n    transform .52s") < 0,
       "CSS 結算鎖：一鏡到底無躺平動畫（只過渡 opacity）"],
     [bfSrc.indexOf("function setResolving") >= 0 &&
@@ -4674,6 +4879,30 @@ const TEST_CODE = `
     [tutorialSrc.indexOf("function replayTutorial") >= 0 &&
       tutorialSrc.indexOf("removeItem(TUTORIAL_SEEN_KEY)") >= 0,
       "replayTutorial 會清掉記憶後重播"],
+    /* ===== v1.6.0 敵方紫色卡牌（AI 3）：檔案隔離＋雙態＋敵軍機制卡 ===== */
+    [enemyCss.length > 0 && enemyCss.indexOf(".ep-card") >= 0,
+      "v1.6.0 新增 css/enemy-cards.css（敵棋皮膚獨立檔）"],
+    [enemyCss.indexOf("#a855f7") >= 0 && enemyCss.indexOf("#2a1746") >= 0,
+      "敵方紫卡：深紫底 #2a1746 ＋ 亮紫像素邊框 #a855f7"],
+    [enemyCss.indexOf(".cell.enemy-pawn .ep-fig { display: none; }") >= 0 &&
+      enemyCss.indexOf("#battle-view.board-down .cell.enemy-pawn .ep-card") >= 0 &&
+      /#battle-view\.board-down \.cell\.enemy-pawn \.ep-fig[^{]*\{[\s\S]{0,40}display: flex/.test(enemyCss),
+      "敵方紫卡：拿起＝卡面／放下＝立繪（.board-down 切換）"],
+    [html.indexOf('href="css/enemy-cards.css"') >= 0,
+      "index.html 引入 css/enemy-cards.css"],
+    [css.indexOf(".ep-card") < 0,
+      "檔案隔離：style.css 完全沒有敵方紫卡樣式（不覆蓋 AI 1 舞台排版）"],
+    [enemySrc.indexOf("const ENEMY_MECHS") >= 0 && enemySrc.indexOf("function enemyMechBuffs") >= 0 &&
+      enemySrc.indexOf("function enemyPieceInnerHtml") >= 0 && enemySrc.indexOf("function enemyPieceDesc") >= 0,
+      "enemy-board.js：紫卡資料／增益／卡面渲染齊備"],
+    [enemySrc.indexOf("for (const b of enemyMechBuffs(piece))") >= 0,
+      "enemy-board.js：敵方機制卡增益併入 enemyEffectiveAttack（反擊／意圖／預覽共用）"],
+    [battleUiSrc.indexOf("enemyPieceInnerHtml(epPiece)") >= 0 &&
+      battleUiSrc.indexOf("enemyPieceInnerHtml(piece, { warnAtk:") >= 0,
+      "battle-ui.js：敵格渲染與光環預覽都走同一份紫卡結構"],
+    [battleSrc.indexOf("enemyEffectiveAttack(upPiece)") >= 0 &&
+      battleSrc.indexOf("enemyEffectiveAttack(piece)") >= 0,
+      "battle.js：鏡像骰／次元魔鏡讀含增益的敵方攻擊"],
   ];
   for (const [okc, name] of jsChecks) {
     if (okc) { pass++; console.log("  PASS  " + name); }

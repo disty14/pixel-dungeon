@@ -18,7 +18,17 @@
 
 // 範圍型場地機制卡：光環敵我無差別（⚠️ 角標提示會波及敵棋）。
 // 輔助／吞噬卡（生命之泉、聖光祭壇、獻祭、雙生連結…）僅限友軍。
-const ENEMY_AURA_MECHS = ["boost", "berserk", "chain", "parity", "overclock", "amp_tower"];
+// v1.5.6 我方機制卡敵我兩方生效：所有「對數字卡有加／乘」的光環機制一律波及敵方棋子。
+// 排除（無敵方側語義）：spring／altar 系（回復／護盾）、bolt 系（直接追加總傷害）、
+// devourer 系（吞噬）、peak／synergy_bridge 系（改寫數值來源）、railgun 系（直行穿透）。
+const ENEMY_AURA_MECHS = [
+  "boost", "berserk", "chain", "parity", "overclock", "amp_tower",
+  "verdant", "thorn", "clover",
+  "corrode", "rowboost", "colossus", "sacrifice", "crosshair", "lone_wolf",
+  "void_rift", "star_cannon", "titan", "blood_altar", "absolute_order",
+  "assassin_star", "overclock_core", "cornerstone", "fullhouse", "diagonal",
+  "perpetual_core",
+];
 
 /* ============================================================
  * 【敵方紫色機制卡】（v1.6.0）
@@ -94,9 +104,22 @@ function enemyPieceInnerHtml(piece, opts) {
   const def = enemyMechDef(piece);
   const eff = (typeof enemyEffectiveAttack === "function") ? enemyEffectiveAttack(piece) : piece.attack;
   const changed = !def && eff != null && piece.attack != null && eff !== piece.attack;
-  const faceValue = def ? def.badge : (changed ? `${piece.attack}→${eff}` : String(piece.attack));
+  const faceValue = def ? def.badge : (changed ? String(eff) : String(piece.attack));
   const warnText = o.warnAtk != null ? String(o.warnAtk) : null;
+  // v1.5.5 上下雙層主從排版：中央主數字（加成後最終值）＋ 正下方小號原值對照＋右上角變化角標，
+  // 徹底取代橫向「6→12」串接（大字體模式下會被格子左右裁切）。
+  // 拖曳光環預覽可帶 warnFrom（原值）／warnDelta（角標文字）覆蓋預設對照。
+  const previewFrom = o.warnFrom != null ? String(o.warnFrom)
+    : (!def && changed && piece.attack != null) ? String(piece.attack) : null;
   const shown = warnText != null ? warnText : (o.shownValue != null ? String(o.shownValue) : faceValue);
+  const fromNum = Number(previewFrom);
+  const toNum = Number(shown);
+  const comparable = previewFrom != null && Number.isFinite(fromNum) && Number.isFinite(toNum);
+  const cls = comparable ? (toNum > fromNum ? " up" : (toNum < fromNum ? " down" : "")) : "";
+  const stackInner = previewFrom != null
+    ? `<span class="ep-atk-main${cls}">${shown}</span>` +
+      `<span class="ep-atk-base">${previewFrom}</span>`
+    : shown;
   const warnCls = warnText != null ? " warn" : "";
   const svg = (key) => (typeof pxSvg === "function" ? pxSvg(key) : "");
 
@@ -108,26 +131,122 @@ function enemyPieceInnerHtml(piece, opts) {
       `<span class="ep-mech-name">${def.name}</span>` +
       `<span class="ep-card-corner"></span>` +
       `</span>` +
-      `<span class="ep-fig">${svg(piece.icon || "monster")}<span class="enemy-atk${warnCls}">${shown}</span></span>`;
+      `<span class="ep-fig">${svg(piece.icon || "monster")}<span class="enemy-atk${warnCls}">${stackInner}</span></span>`;
   }
   return `<span class="ep-card ep-card-num" data-kind="number">` +
-    `<span class="ep-num-value">${shown}</span>` +
+    `<span class="ep-num-value">${stackInner}</span>` +
     `<span class="ep-card-corner"></span>` +
     `</span>` +
-    `<span class="ep-fig">${svg(piece.icon || "monster")}<span class="enemy-atk${warnCls}">${shown}</span></span>`;
+    `<span class="ep-fig">${svg(piece.icon || "monster")}<span class="enemy-atk${warnCls}">${stackInner}</span></span>`;
 }
 
 
-// 棋子站位模板（5×5，上排 row 0 優先，其次列 1）：
-//   全部集中在列 0～1 → 列 2～4 恆淨空（≥15 格），
-//   任何時候都保證有完整 2×2 空間（防卡死多格卡與戰地熔合）。
-const ENEMY_PATTERNS = {
-  1: [[0, 2]],
-  2: [[0, 1], [0, 3]],
-  3: [[0, 0], [0, 2], [0, 4]],
-  4: [[0, 0], [0, 2], [0, 4], [1, 2]],
-  5: [[0, 0], [0, 2], [0, 4], [1, 1], [1, 3]],
-};
+/* 【v1.6.1 戰術干擾陣型】敵棋不再只塞 row 0，改滲透中腹（row 1~3）。
+ *   每種陣型都有明確戰術意圖，slot 順序＝干擾力強到弱（顆數少時先佔中腹）；
+ *   row 4 永遠不排（玩家安全起手區），最後再由 safetyGuard 驗一次。 */
+const ENEMY_FORMATIONS = [
+  {
+    id: "plum", name: "梅花釘子陣",
+    // 交錯插釘：打斷 2×2 巨像與 1×3 軌道砲，逼玩家繞道佈陣
+    slots: [[1, 1], [1, 3], [2, 2], [3, 1], [3, 0]],
+  },
+  {
+    id: "cross", name: "中路封鎖陣",
+    // 沿中線縱向排開，把棋盤切成左右兩半；中央那顆餵上下兩側數字卡
+    slots: [[2, 2], [1, 2], [3, 2], [0, 2], [2, 0]],
+  },
+  {
+    id: "wings", name: "雙翼夾擊陣",
+    // 左右錯位卡邊，剋「邊緣限定卡（邊緣增幅／側翼狙擊）」
+    slots: [[1, 0], [2, 4], [3, 1], [1, 4], [3, 3]],
+  },
+  {
+    id: "guard", name: "前哨護衛陣",
+    // 機制卡核心：中央機制卡四周緊貼數字卡，玩家得決定「反向利用」或「點殺」
+    slots: [[1, 2], [2, 2], [2, 1], [2, 3], [3, 2]],
+  },
+  {
+    id: "checker", name: "錯位棋盤格陣",
+    // 奇偶座標錯落分布（row 0~3），保留最底排給玩家起手
+    slots: [[1, 2], [0, 1], [3, 2], [2, 1], [1, 0]],
+  },
+];
+
+// 依怪物類型＋層數抽選陣型（免 RNG，同一場次可重現，測試好驗）
+function enemyFormationFor(nodeType, monsterType) {
+  const key = String(monsterType || "slime");
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) % 997;
+  const idx = (h + (run.layer || 0) + (nodeType === "boss" ? 2 : 0)) % ENEMY_FORMATIONS.length;
+  return ENEMY_FORMATIONS[idx];
+}
+
+/* 盤面安全檢查（防卡死）：
+ *   - 可用空格 ≥ 18（敵棋最多 5 顆）
+ *   - 至少 1 組相鄰空格（才能戰地熔合）
+ *   - 玩家牌庫有 2×2 多格卡時，至少留 1 塊完整 2×2 空區
+ *   - row 4 至少整排不排敵棋（玩家安全起手區） */
+const GRID_N = 5;
+function occupiedSet(positions) {
+  const set = new Set();
+  for (const [r, c] of positions) set.add(r * GRID_N + c);
+  return set;
+}
+function boardSafetyReport(positions) {
+  const occ = occupiedSet(positions);
+  let emptyCount = 0;
+  let hasAdjacentPair = false;
+  let hasBlock2x2 = false;
+  for (let r = 0; r < GRID_N; r++) {
+    for (let c = 0; c < GRID_N; c++) {
+      if (occ.has(r * GRID_N + c)) continue;
+      emptyCount++;
+      if (c + 1 < GRID_N && !occ.has(r * GRID_N + c + 1)) hasAdjacentPair = true;
+      if (r + 1 < GRID_N && c + 1 < GRID_N &&
+          !occ.has(r * GRID_N + c + 1) &&
+          !occ.has((r + 1) * GRID_N + c) &&
+          !occ.has((r + 1) * GRID_N + c + 1)) {
+        hasBlock2x2 = true;
+      }
+    }
+  }
+  const row4Free = !positions.some(([r]) => r >= 4);
+  return { emptyCount, hasAdjacentPair, hasBlock2x2, row4Free };
+}
+
+// 牌庫是否含 2×2 多格卡（有的話必須留完整 2×2 空區）
+function deckHasBlock2x2() {
+  const deck = (run && run.deck) || [];
+  return deck.some(c => c && ((c.w === 2 && c.h === 2) ||
+    (Array.isArray(c.cells) && c.cells.length >= 4)));
+}
+
+function safetyOk(positions, need2x2) {
+  const rep = boardSafetyReport(positions);
+  if (rep.emptyCount < 18) return false;
+  if (!rep.hasAdjacentPair) return false;
+  if (!rep.row4Free) return false;
+  if (need2x2 && !rep.hasBlock2x2) return false;
+  return true;
+}
+
+/* 生成座標：照陣型 slot 取前 count 個（失敗就退回上排保底陣，必過安全檢查）。 */
+function planEnemySlots(count, formation, need2x2) {
+  const fallback = [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]];
+  for (const base of [formation.slots, fallback]) {
+    const pos = [];
+    for (const [r, c] of base.slice(0, count)) {
+      if (r < 4 && !pos.some(([pr, pc]) => pr === r && pc === c)) pos.push([r, c]);
+    }
+    while (pos.length < count) {
+      for (let c = 0; c < GRID_N && pos.length < count; c++) {
+        if (!pos.some(([pr, pc]) => pr === 0 && pc === c)) pos.push([0, c]);
+      }
+    }
+    if (safetyOk(pos, need2x2)) return pos;
+  }
+  return fallback.slice(0, count);
+}
 
 // 棋子數量：第 1 層 1 顆起跳，每深入一層 +1，上限 5（BOSS 恆 5 顆）
 function enemyPieceCount(nodeType) {
@@ -178,7 +297,8 @@ function killEnemyPiece(piece) {
  * ------------------------------------------------------------ */
 function spawnEnemyPieces(cfg, nodeType) {
   const count = enemyPieceCount(nodeType);
-  const pattern = ENEMY_PATTERNS[count] || ENEMY_PATTERNS[1];
+  const formation = enemyFormationFor(nodeType, battle.monsterType);
+  const pattern = planEnemySlots(count, formation, deckHasBlock2x2());
   const icon = (MONSTER_TYPES && MONSTER_TYPES[battle.monsterType]) ? MONSTER_TYPES[battle.monsterType].icon : "slime";
 
   // 總攻擊：照舊陣型擲骰（cardsMin～cardsMax 顆骰，各 1～diceMax × powerMul）
@@ -212,18 +332,26 @@ function spawnEnemyPieces(cfg, nodeType) {
   //   改派只換卡面類別與增益來源，不增不減敵棋數量與總攻擊水位。
   const mechCount = nodeType === "boss" ? 2 : ((run.layer || 0) >= 2 ? 1 : 0);
   for (let i = 0; i < mechCount && i < battle.enemyPieces.length; i++) {
-    // 中間的棋子優先改派（兩側留數字卡吃增益，玩家才看得懂效果）
-    const piece = battle.enemyPieces[(i * 2 + 1) % battle.enemyPieces.length];
-    if (!piece) continue;
-    piece.kind = "mech";
-    piece.mech = ENEMY_MECH_ORDER[((run.layer || 0) + i) % ENEMY_MECH_ORDER.length];
+    // 挑「四周敵棋數字卡最多」的那顆當機制卡核心（中央發光環，兩側數字卡吃增益）
+    const pool = battle.enemyPieces.filter(p => p.kind !== "mech");
+    let best = null, bestScore = -Infinity;
+    for (const p of pool) {
+      const near = pool.filter(o => o !== p &&
+        Math.abs(o.r - p.r) <= 1 && Math.abs(o.c - p.c) <= 1).length;
+      const score = near * 10 - p.r;   // 同分時偏上排，避免卡住玩家起手區
+      if (score > bestScore) { bestScore = score; best = p; }
+    }
+    if (!best) continue;
+    best.kind = "mech";
+    best.mech = ENEMY_MECH_ORDER[((run.layer || 0) + i) % ENEMY_MECH_ORDER.length];
   }
   // 聚合值：血條／意圖／危險判定都吃這兩個（語意與舊制完全一致）
   battle.monsterMaxHp = battle.enemyPieces.reduce((s, p) => s + p.maxHp, 0);
   battle.monsterDmg = battle.enemyPieces.reduce((s, p) => s + p.attack, 0);
   battle.monsterIntent = { icon: "🗡️", name: "攻擊", value: battle.monsterDmg };
   syncMonsterHpFromPieces();
-  log(`👾 敵方棋子 ${count} 顆進駐棋盤上排（每顆獨立血量 ${maxHp}／反擊逐顆出手）`);
+  const midCount = battle.enemyPieces.filter(p => p.r >= 1).length;
+  log(`👾 ${formation.name}：敵方棋子 ${count} 顆（中腹 ${midCount} 顆）進駐，每顆血量 ${maxHp}／反擊逐顆出手`);
 }
 
 /* ------------------------------------------------------------
@@ -235,12 +363,48 @@ function spawnEnemyPieces(cfg, nodeType) {
  *     berserk／overclock：乘法 ×(2+lvl)／×(2.4+0.3lvl)
  * ------------------------------------------------------------ */
 // 收集覆蓋此棋子的無差別機制卡；extra = { card, r, c } 為「假想放置」（拖曳預覽用）
+// v1.5.6 各機制對敵方棋子的覆蓋判定：預設八鄰域；幾何型機制照玩家側 scope 對應
+function enemyAuraCovers(piece, mech, mr, mc) {
+  const dr = piece.r - mr, dc = piece.c - mc;
+  switch (mech) {
+    case "rowboost":          // 同一橫列（2×1 本體同列，不限距離）
+    case "fullhouse":
+      return dr === 0;
+    case "crosshair":         // 正上下左右，不含斜角
+    case "assassin_star":
+      return Math.abs(dr) + Math.abs(dc) === 1;
+    case "diagonal":          // ↘↗ 兩條對角線
+      return dr !== 0 && Math.abs(dr) === Math.abs(dc);
+    case "star_cannon":       // 同橫列或同直行
+      return dr === 0 || dc === 0;
+    case "cornerstone":       // 全場所有數字卡
+      return true;
+    default:
+      return Math.abs(dr) <= 1 && Math.abs(dc) <= 1;
+  }
+}
+
+// 周圍 8 格的玩家數字卡數（lone_wolf／assassin_star 條件用）
+function countBoardNumbers(r, c, crossOnly) {
+  let n = 0;
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      if (crossOnly && Math.abs(dr) + Math.abs(dc) !== 1) continue;
+      const row = battle.board[r + dr];
+      const card = row ? row[c + dc] : null;
+      if (card && card.owner !== "enemy" && card.type === "number") n++;
+    }
+  }
+  return n;
+}
+
 function enemyAuraList(piece, extra) {
   const list = [];
   const seen = new Set();
   const scan = (card, mr, mc, force) => {
     if (!card || card.type !== "mech" || !ENEMY_AURA_MECHS.includes(card.mech)) return;
-    if (!force && !(Math.abs(mr - piece.r) <= 1 && Math.abs(mc - piece.c) <= 1)) return;
+    if (!force && !enemyAuraCovers(piece, card.mech, mr, mc)) return;
     list.push({ card, r: mr, c: mc, params: mechParams(card) });
   };
   for (let r = 0; r < CONFIG.gridSize; r++) {
@@ -256,7 +420,7 @@ function enemyAuraList(piece, extra) {
     const cells = (typeof shapeCells === "function")
       ? shapeCells(extra.card, extra.r, extra.c)
       : [{ r: extra.r, c: extra.c }];
-    const covers = cells.some(p => Math.abs(p.r - piece.r) <= 1 && Math.abs(p.c - piece.c) <= 1);
+    const covers = cells.some(p => enemyAuraCovers(piece, extra.card.mech, p.r, p.c));
     if (covers) scan(extra.card, extra.r, extra.c, true);
   }
   return list;
@@ -270,8 +434,27 @@ function enemyEffectiveAttack(piece, extra) {
     if (params.add) {
       val += params.add;
       if (params.crossAdd && Math.abs(m.r - piece.r) + Math.abs(m.c - piece.c) === 1) val += params.crossAdd;
-    } else if (m.card.mech === "chain") {
-      val += params.perCard || 4;
+    } else if (m.card.mech === "chain" || m.card.mech === "clover" || m.card.mech === "perpetual_core") {
+      val += params.perCard || 4;   // 每張數字卡 +N：敵方棋子視同「那張數字卡」
+    } else if (m.card.mech === "lone_wolf") {
+      // 孤狼：周圍 1 張數字卡 ×4；2 張 ×2；3 張以上無效（條件照樣數盤面上的玩家數字卡）
+      const n = countBoardNumbers(m.r, m.c, false);
+      if (n === 1) val = Math.round(val * params.mult);
+      else if (n === 2) val = Math.round(val * params.duoMult);
+    } else if (m.card.mech === "assassin_star") {
+      // 暗殺星：正上下左右僅 1 張數字卡 → 先 +10 再 ×3
+      if (countBoardNumbers(m.r, m.c, true) === 1) {
+        val = Math.round((val + params.singleAdd) * params.singleMult);
+      }
+    } else if (m.card.mech === "absolute_order") {
+      // 絕對秩序：先調整為全偶數（奇數 +1）再乘
+      if (val % 2 !== 0) val += 1;
+      val = Math.round(val * params.mult);
+    } else if (m.card.mech === "fullhouse") {
+      // 滿員戰鼓：同列 +N；該列補滿 4 張數字卡再 ×1.5
+      val += params.add;
+      const rowNums = (battle.board[m.r] || []).filter(cd => cd && cd.owner !== "enemy" && cd.type === "number").length;
+      if (rowNums >= 4) val = Math.round(val * params.rowFillMult);
     } else if (m.card.mech === "parity") {
       val = Math.round(val * 1.5);   // 敵棋無奇偶群組 → 混雜倍率
     } else if (params.mult) {
@@ -289,7 +472,7 @@ function enemyEffectiveAttack(piece, extra) {
 // 這張機制卡放在 (r, c) 是否會波及任何存活敵棋（⚠️ 角標判定）
 function mechAffectsEnemy(card, r, c) {
   if (!card || card.type !== "mech" || !ENEMY_AURA_MECHS.includes(card.mech)) return false;
-  return aliveEnemyPieces().some(p => Math.abs(p.r - r) <= 1 && Math.abs(p.c - c) <= 1);
+  return aliveEnemyPieces().some(p => enemyAuraCovers(p, card.mech, r, c));
 }
 
 /* ------------------------------------------------------------
