@@ -1,4 +1,4 @@
-﻿/* ============================================================
+/* ============================================================
  * run-tests.js — 無瀏覽器環境下的整合測試
  * 用法：node test/run-tests.js
  * 做法：以 vm 建立一個共享 context，依 index.html 順序載入所有遊戲腳本，
@@ -2861,6 +2861,9 @@ const TEST_CODE = `
       occ2.length === 2 && enemyAt(0, 3).id === "ep1");
     eq("釋放：陣亡棋不再進拖曳預覽", enemyAuraPreviewAt(boostP, 1, 1).length, 0);
 
+    battle.enemyPieces = [];   // 清殘留：下一區段不帶敵棋佔格
+    battle.enemyAuraPreview = null;
+    syncMonsterHpFromPieces();
     battle.active = false;
     battle.gameOver = true;
     newRun();
@@ -3750,6 +3753,11 @@ const TEST_CODE = `
     battle.placedThisRound = 0;
     battle.hand = [];
     battle.selectedHandIndex = -1;
+    // v1.5.1 防禦重置：previewFieldFusionAt 會走 canPlaceAt——前一區段殘留的敵棋
+    // 若站在 (0,0)/(0,1) 會把本區段的固定座標場景全部擋成 null（偶發紅）
+    battle.enemyPieces = [];
+    battle.enemyAuraPreview = null;
+    syncMonsterHpFromPieces();
     hideFieldFusePreview();
     // 場上放「增幅」，手拿「生命之泉」：滑過相鄰空格 → 預覽會合出翡翠藤蔓
     const pvBoost = makeCard({ type: "mech", mech: "boost" });
@@ -3787,8 +3795,9 @@ const TEST_CODE = `
     // UI：面板掛 body、講明自動合成／永久消失；對象格高亮；收起後清乾淨
     battle.board = newBoard();
     battle.board[0][1] = pvBoost;
+    battle.enemyPieces = [];   // v1.5.1：同上的防禦重置（5×5 重建迴圈才是完整盤面）
     document.getElementById("board").innerHTML = "";
-    for (let rr = 0; rr < 4; rr++) for (let cc = 0; cc < 4; cc++)
+    for (let rr = 0; rr < CONFIG.gridSize; rr++) for (let cc = 0; cc < CONFIG.gridSize; cc++)
       document.getElementById("board").appendChild(buildBoardCell(rr, cc, {}, "off"));
     battle.hand = [pvSpring];
     battle.selectedHandIndex = 0;
@@ -3961,6 +3970,34 @@ const TEST_CODE = `
       warnCell2.classList.contains("enemy-warning") && warnCell2.innerHTML.indexOf("6→12") >= 0);
     hideEnemyAuraPreview();
     battle.hand = [];
+    battle.enemyPieces = [];
+    battle.board = newBoard();
+  }
+
+  /* ===== v1.5.2 棋盤拿起／放下雙態＋敵棋跳出並排 ===== */
+  {
+    battle.board = newBoard();
+    battle.phase = "PLANNING";
+    battle.animating = false;
+    battle.gameOver = false;
+    battle.hand = [];
+    battle.selectedHandIndex = -1;
+    battle.enemyPieces = [
+      { id: "ep0", owner: "enemy", r: 0, c: 0, attack: 6, hp: 5, maxHp: 5, icon: "monster", alive: true },
+    ];
+    const view = document.getElementById("battle-view");
+    setBoardLift(true);
+    ok("雙態：拿起時無 is-gauntlet class", !view.classList.contains("is-gauntlet"));
+    eq("雙態：拿起時按鈕文字", document.getElementById("lift-btn")._text, "👁️ 放下棋盤");
+    setBoardLift(false);
+    ok("雙態：放下時掛 is-gauntlet class", view.classList.contains("is-gauntlet"));
+    eq("雙態：放下時按鈕文字", document.getElementById("lift-btn")._text, "✋ 拿起棋盤");
+    const epCellA = buildBoardCell(0, 0, {}, "off");
+    ok("跳出演出：敵棋本體包 .ep-fig", epCellA.innerHTML.indexOf("ep-fig") >= 0);
+    // 確認攻擊 → 自動放下；renderBattle（下一回合）自動收回拿起
+    battle.animating = false;
+    renderBattle();
+    ok("雙態：新回合 renderBattle 自動收回拿起", !view.classList.contains("is-gauntlet"));
     battle.enemyPieces = [];
     battle.board = newBoard();
   }
@@ -4543,7 +4580,27 @@ const TEST_CODE = `
       "drag.js 拖曳懸停掛敵方光環警告預覽"],
     [mainSrc.indexOf('getElementById("eye-btn")') < 0,
       "main.js 眼睛鈕監聽已移除（一鏡到底）"],
-    [battleUiSrc.indexOf('x.card.owner === "enemy"') >= 0 &&
+    /* ===== v1.5.2 拿起／放下雙態＋版面重疊修復 ===== */
+    [battleUiSrc.indexOf("function setBoardLift") >= 0 && battleUiSrc.indexOf("is-gauntlet") >= 0,
+      "battle-ui.js 棋盤拿起／放下雙態（setBoardLift）"],
+    [html.indexOf('id="lift-btn"') >= 0 && /id="lift-btn"[\s\S]{0,200}id="confirm-btn"/.test(html),
+      "index.html 放下棋盤鈕在確認攻擊上方"],
+    [css.indexOf("#battle-view.is-gauntlet .board-stage") >= 0 &&
+      css.indexOf("#battle-view.is-gauntlet .cell.enemy-pawn .ep-fig") >= 0 &&
+      css.indexOf("translateY(calc(-54px * var(--r, 0) - 50px))") >= 0,
+      "CSS 放下態：棋盤下傾＋敵棋依欄位跳出並排（ep-fig／--r）"],
+    [css.indexOf(".damage-panel { display: none; }") >= 0 &&
+      css.indexOf("#battle-view.is-gauntlet .damage-panel { display: block; }") >= 0,
+      "CSS DAMAGE 框僅放下／結算階段浮現"],
+    [css.indexOf(".play-hint { padding-left: 331px; }") >= 0,
+      "CSS 操作提示左緣對齊 5×5 棋盤"],
+    [css.indexOf("h1 { text-shadow: none; }") >= 0,
+      "CSS 標題重影文字已移除"],
+    [html.indexOf('id="stage-enemy-box"') < 0 &&
+      /class="bv-side bv-monster"[\s\S]{0,400}id="monster-avatar"/.test(html),
+      "怪物頭像並排嵌入資訊列（舞台獨立頭像框已移除）"],
+    [mainSrc.indexOf("setBoardLift(false)") >= 0 && mainSrc.indexOf('"lift-btn"') >= 0,
+      "main.js 確認攻擊自動放下＋切換鈕接線"],    [battleUiSrc.indexOf('x.card.owner === "enemy"') >= 0 &&
       bfSrc.indexOf('a.owner === "enemy"') >= 0,
       "融合掃描器排除敵方棋子（防 findMerge 誤判）"],
   ];

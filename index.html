@@ -86,7 +86,8 @@
       </div>
       <div class="bv-side bv-monster">
         <div class="label">
-          <span>👹 <span id="monster-name">怪物</span></span>
+          <!-- v1.5.2 怪物頭像並排嵌入資訊列左側（比照玩家側），清空棋盤上方空間 -->
+          <span><span class="avatar" id="monster-avatar"></span>👹 <span id="monster-name">怪物</span></span>
           <span id="monster-hp-text"></span>
         </div>
         <div class="hp-bar-wrap" id="monster-hp-wrap">
@@ -126,14 +127,12 @@
     </div>
 
     <!-- 敵方頭像列（v1.5.0 一鏡到底）：舊的 3×3 怪物陣型舞台收成上方一條精簡橫幅，
-         敵方棋子本體直接站在下方 5×5 主棋盤上排；DAMAGE 面板在怪物血條下方（bv-top） -->
+         敵方棋子本體直接站在下方 5×5 主棋盤上排；DAMAGE 面板在怪物血條下方（bv-top）。
+         v1.5.2：怪物頭像已搬進 bv-top 怪物資訊列，舞台只剩燈光裝飾（結算聚光效果沿用） -->
     <div class="stage-scene" id="stage-scene">
       <div class="spotlight"></div>
       <div class="spotlight-pool"></div>
       <div class="stage-floor"></div>
-      <div class="stage-enemy" id="stage-enemy-box">
-        <span class="avatar stage-avatar" id="monster-avatar"></span>
-      </div>
     </div>
 
     <!-- 棋盤（v1.5.0 一鏡到底：恆為正面立起的 5×5 主戰場，敵我共用；偷看層已移除） -->
@@ -150,6 +149,8 @@
           <div class="hand-row hand-blue" id="hand-blue"></div>
           <div class="hand-row hand-red" id="hand-red"></div>
         </div>        <div class="play-side">
+          <!-- v1.5.2 棋盤拿起／放下視角切換：放下＝交鋒舞台（敵棋跳出並排、手牌收起） -->
+          <button id="lift-btn" title="放下棋盤看交鋒／拿起棋盤佈陣">👁️ 放下棋盤</button>
           <button id="confirm-btn">確認攻擊</button>
         </div>
       </div>

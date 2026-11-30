@@ -206,7 +206,10 @@ function buildBoardCell(r, c, effByCell, displayMode) {
     const auraHit = eff != null && epPiece.attack != null && eff !== epPiece.attack;
     if (auraHit) cell.className += " aura-hit";
     const atk = auraHit ? `${epPiece.attack}→${eff}` : (epPiece.attack != null ? epPiece.attack : "?");
-    cell.innerHTML = `${pxSvg(epPiece.icon || "monster")}<span class="enemy-atk">${atk}</span>`;
+    // v1.5.2：棋子本體包一層 .ep-fig——放下狀態整顆跳出到棋盤正後方舞台線只動它，
+    //   格子留在原位畫虛線佔位；--r 讓每列跳到同一條舞台線、欄位（col）自然對齊。
+    if (cell.style && cell.style.setProperty) cell.style.setProperty("--r", r);
+    cell.innerHTML = `<span class="ep-fig">${pxSvg(epPiece.icon || "monster")}<span class="enemy-atk">${atk}</span></span>`;
     cell.setAttribute("data-desc",
       `敵方棋子：攻擊力 ${atk}${auraHit ? "（受範圍機制卡光環波及）" : ""}／血量 ${epPiece.hp != null ? epPiece.hp : "?"}（打倒全部棋子獲勝）`);
     return cell;   // 不掛 setupPointerDrag／滑過預覽：敵格完全不可互動
@@ -215,7 +218,8 @@ function buildBoardCell(r, c, effByCell, displayMode) {
   if (card && card.owner === "enemy") {
     cell.className += " enemy-pawn";
     const atk = card.value != null ? card.value : "?";
-    cell.innerHTML = `${pxSvg(card.icon || "monster")}<span class="enemy-atk">${atk}</span>`;
+    if (cell.style && cell.style.setProperty) cell.style.setProperty("--r", r);
+    cell.innerHTML = `<span class="ep-fig">${pxSvg(card.icon || "monster")}<span class="enemy-atk">${atk}</span></span>`;
     cell.setAttribute("data-desc",
       `${card.name || "敵方棋子"}：攻擊力 ${atk}（受機制卡無差別光環波及時數值會變）`);
     return cell;   // 不掛 setupPointerDrag／滑過預覽：敵格完全不可互動
@@ -360,8 +364,29 @@ function showEnemyAuraPreview(card, r, c, opts) {
   return warned;
 }
 
-// v1.4.3：只重建傳入座標集合的棋盤格（戰地熔合用，避免結算動畫途中整盤 innerHTML 重建造成閃爍）
-// cells：[{r,c}] 或 Set<"r,c">
+/* ============================================================
+ * 【棋盤拿起／放下雙態】（v1.5.2）
+ *   拿起（預設）：佈陣特寫——手牌可見、棋盤立起、敵棋站在盤內格。
+ *   放下：交鋒舞台——手牌收起、棋盤微幅下傾收縮、敵棋依原欄位（col 0..4）
+ *      「跳出」並排站在棋盤正後方舞台線（盤內原格留虛線佔位），DAMAGE 框浮現。
+ *   純 UI 狀態（#battle-view.is-gauntlet），不碰任何傷害計算；
+ *   確認攻擊自動放下、結算完進下一回合由 renderBattle 自動收回拿起。
+ * ============================================================ */
+function isBoardDown() {
+  const v = document.getElementById("battle-view");
+  return !!(v && v.classList && v.classList.contains("is-gauntlet"));
+}
+
+function setBoardLift(lifted) {
+  const v = document.getElementById("battle-view");
+  if (!v || !v.classList) return;
+  if (lifted) v.classList.remove("is-gauntlet");
+  else v.classList.add("is-gauntlet");
+  const btn = document.getElementById("lift-btn");
+  if (btn) btn.textContent = lifted ? "👁️ 放下棋盤" : "✋ 拿起棋盤";
+}
+
+// v1.4.3：只重建傳入座標集合的棋盤格（戰地熔合用，避免結算動畫途中整盤 innerHTML 重建造成閃爍）// cells：[{r,c}] 或 Set<"r,c">
 function renderBoardCellsAt(cells) {
   const list = [];
   if (Array.isArray(cells)) list.push(...cells);
@@ -487,6 +512,8 @@ function showFieldFusePreview(card, r, c, x, y) {
 
 function renderBattle() {
   hideFieldFusePreview();   // 重繪會銷毀滑過中的格子（mouseleave 不會發）→ 預覽面板一律先收
+  // v1.5.2：結算結束／新回合的自動恢復——不在動畫與結算中就一定是「拿起」佈陣態
+  if (!battle.animating && battle.phase !== "SETTLING" && isBoardDown()) setBoardLift(true);
   renderMonsterInfo();
   // 即時傷害預覽：放下紅色機制卡／白色物品卡後，棋盤上的數字立刻變
   // 呈現方式由「選項 → 傷害呈現」決定（buffed / arrow / plain / off）

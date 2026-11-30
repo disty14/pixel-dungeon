@@ -2497,7 +2497,9 @@ body.is-dragging #tipbox { display: none !important; }
 /* 角色頭像：深藍底座，白色像素才不會被淺底吃掉 */
 .avatar { background: var(--blue); }
 /* 標題字的硬陰影：淺底上用淡藍才不會糊成光暈 */
-h1, h2, #end-title, #cycle-title { text-shadow: 4px 4px 0 #a9c6e2; }
+/* v1.5.2 標題去重影：h1 不再畫淡藍位移副本（PIXEL DUNGEON 後方的灰色重影） */
+h2, #end-title, #cycle-title { text-shadow: 4px 4px 0 #a9c6e2; }
+h1 { text-shadow: none; }
 
 /* ============================================================
  * 【背景：城市夜晚電梯】站在電梯裡透過玻璃看窗外城市夜景往上跑
@@ -3378,4 +3380,64 @@ html[data-font-size] #hand .card .card-name { font-size: clamp(8px, calc(10px * 
 @keyframes pieceStrike {
   0%   { box-shadow: inset 0 0 0 2px #ffffff, 0 0 12px rgba(255, 59, 59, .8); }
   100% { box-shadow: inset 0 0 0 2px rgba(255, 59, 59, .35), 0 0 0 rgba(255, 59, 59, 0); }
+}
+
+/* ===== v1.5.2 怪物頭像並排＋DAMAGE 框僅放下時浮現＋提示對齊 ===== */
+/* 怪物頭像搬進 bv-top 資訊列（比照玩家側），舞台上方空間清空 */
+#monster-avatar {
+  width: 28px;
+  height: 28px;
+  margin-right: 2px;
+  vertical-align: middle;
+}
+#monster-avatar .px-icon { width: 26px; height: 26px; }
+/* DAMAGE 總傷害框：佈陣（拿起）時隱藏，僅「放下／結算」階段的交鋒舞台浮現 */
+.damage-panel { display: none; }
+#battle-view.is-gauntlet .damage-panel { display: block; }
+/* 操作提示左緣對齊 5×5 棋盤（棋盤 286px 置中；1000px 佈局 → 偏移 331px），不再壓到左側行動值直條 */
+.play-hint { padding-left: 331px; }
+
+/* ===== v1.5.2 棋盤拿起（佈陣）／放下（交鋒）雙態 ===== */
+#lift-btn {
+  background: var(--blue);
+  box-shadow:
+    inset 3px 3px 0 var(--blue-raised),
+    inset -3px -3px 0 var(--blue-deep),
+    4px 4px 0 var(--ink-soft);
+  font-size: 12px;
+  padding: 10px 4px;
+}
+#lift-btn:hover { background: var(--blue-raised); }
+.board-stage { transition: transform .45s cubic-bezier(.2, .8, .25, 1); }
+/* 放下：手牌與提示收起、可熔合面板收起（交鋒時不看佈陣資訊） */
+#battle-view.is-gauntlet #hand,
+#battle-view.is-gauntlet .play-hint,
+#battle-view.is-gauntlet #battle-fusion-hints { display: none; }
+/* 放下：棋盤微幅下傾收縮，站在交鋒舞台 */
+#battle-view.is-gauntlet .board-stage {
+  transform: perspective(1100px) rotateX(16deg) scale(.95);
+}
+/* 敵棋本體（.ep-fig）：拿起＝站在盤內格；放下＝依原欄位跳出並排到棋盤正後方舞台線。
+   每列位移 -(r×54px) - 50px —— 48px 格＋6px gap，讓所有列收斂到同一條線，
+   欄位（col）不變 → 天然依原始欄位並排；盤內原格留虛線佔位。 */
+.cell.enemy-pawn { position: relative; overflow: visible; }
+.ep-fig {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  transition: transform .5s cubic-bezier(.34, 1.56, .64, 1);   /* 回彈曲線＝跳進／跳出 */
+  will-change: transform;
+}
+#battle-view.is-gauntlet .cell.enemy-pawn {
+  border-style: dashed;
+  background: rgba(42, 10, 18, .35);
+  box-shadow: inset 0 0 0 2px rgba(255, 143, 160, .18);
+}
+#battle-view.is-gauntlet .cell.enemy-pawn .ep-fig {
+  position: absolute;
+  inset: 0;
+  transform: translateY(calc(-54px * var(--r, 0) - 50px));
+  z-index: 9;   /* 浮出棋盤與舞台底層，仍低於提示面板 */
 }

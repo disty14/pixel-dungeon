@@ -8,7 +8,20 @@ document.addEventListener("dragstart", (e) => e.preventDefault());
 if (typeof window !== "undefined") {
   window.addEventListener("resize", scheduleFitScale);
 }
-document.getElementById("confirm-btn").addEventListener("click", confirmAttack);
+document.getElementById("confirm-btn").addEventListener("click", () => {
+  setBoardLift(false);   // v1.5.2 確認攻擊 → 自動放下棋盤（交鋒舞台：敵棋跳出並排）
+  confirmAttack();
+});
+// v1.5.2 棋盤拿起（佈陣）／放下（交鋒）視角切換鈕
+{
+  const liftBtn = document.getElementById("lift-btn");
+  if (liftBtn) liftBtn.addEventListener("click", () => {
+    // v1.5.3：結算動畫播放期間鎖定「拿起／放下」切換鈕（防連點亂切鏡頭；
+    //   確認攻擊的自動放下走 main.js 上一行的程式呼叫，不經此守衛）
+    if (battle.animating || battle.phase === "SETTLING") return;
+    setBoardLift(isBoardDown());
+  });
+}
 document.getElementById("reward-upgrade-btn").addEventListener("click", pickRewardUpgrade);
 document.getElementById("shop-leave-btn").addEventListener("click", () => finishNode());
 document.getElementById("shop-refresh-btn").addEventListener("click", () => {
