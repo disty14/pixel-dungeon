@@ -640,6 +640,17 @@ function applyBoardItems(stage) {
   }
 }
 
+/* ============================================================
+ * 【確認攻擊的站定節拍】（v1.5.4）
+ *   按下確認攻擊後的第一拍不是熔合、也不是光球，而是「放下棋盤站定」：
+ *   棋盤整塊往下沉、手牌收折、敵棋依原欄位跳出並排站到棋盤後方。
+ *   等 BOARD_DROP_MS（250ms）走完，才播戰地熔合與齊射光球——光球飛向的
+ *   是「已經站好」的怪物立繪，而不是還在跳出的盤內位置。
+ *   節拍放在結算管線（runAttackSettlement）開頭，動畫世代與結算鎖都已在
+ *   同步段成立，所以連點防呆與既有時序契約完全不變。
+ * ============================================================ */
+const BOARD_DROP_MS = 250;
+
 async function confirmAttack() {
   if (!battle.active || battle.animating || battle.gameOver) return;
   if (settlementBusy()) return;   // 上一條結算管線還沒收尾：連點直接忽略（不排隊）
@@ -648,6 +659,13 @@ async function confirmAttack() {
   tutorialEvent("confirm");
   // v1.4.5 放置預覽面板固定在 body 上：進結算前先收
   if (typeof hideFieldFusePreview === "function") hideFieldFusePreview();
+  // v1.5.4：先「放下站定」再熔合轟擊——還沒放下棋盤就先切成交鋒舞台。
+  //   狀態切換本身同步完成（手牌／棋盤資料不受影響），站定節拍（250ms）放在
+  //   結算管線開頭，等棋盤下沉、手牌收折、敵棋跳出並排站到棋盤後方，
+  //   之後才播戰地熔合與齊射光球（飛向已站好的怪物立繪）。
+  if (typeof setBoardLift === "function" && (typeof isBoardDown !== "function" || !isBoardDown())) {
+    setBoardLift(false);
+  }
   // v1.5.0 一鏡到底：沒有觀戰鏡頭可切，結算直接在正面 5×5 主戰場演出
   resetDamageShown("結算中…");
 
@@ -881,6 +899,9 @@ async function runAttackSettlement(result) {
   battle.phase = "SETTLING";
   battle.animating = true;
   setResolving(true);   // v1.4.3：整個戰鬥畫面進入「可看不可動」鎖定
+  // v1.5.4：站定節拍——棋盤下沉（top 轉場 450ms）＋敵棋跳出站到棋盤後方後，
+  //   才開始熔合演出與齊射，光球才不會飛向還在跳出的盤內位置。
+  await sleep(BOARD_DROP_MS);
   await playFieldMergeFx();   // v1.4.6：戰地熔合演出（有熔合才播，約 0.5 秒）
   // 動畫世代（v1.4.2 時序硬化）：本次結算的落地回呼都帶著這個世代編號；
   // 若中途提前擊殺、玩家飛快開了下一場，舊世代的計時器發現自己過期就直接停手，

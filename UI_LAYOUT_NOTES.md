@@ -13,6 +13,7 @@
 | 2 | `#log-wrap`（預設 `class="collapsed"`） | 展開時在面板內往下推，**不覆蓋**卡片；`id="log-wrap" class="collapsed"` 這段字串不可改（靜態測試直接比對原文） |
 | 3 | `#side-trait-card` | 怪物特性卡（內含 3×3 陣型縮圖＋特性文字） |
 | 4 | `#side-relic-card` | 聖物欄 |
+| 5 | `#damage-panel` | DAMAGE 總傷害框（v1.5.3 從怪物血條下方搬來）；預設 `display: none`，僅 `#battle-view.is-resolving`（確認攻擊結算期間）顯示，排在側欄最底所以現身時不推擠其他卡片 |
 
 面板幾何：`right: 6px; top: 0; width: 248px; gap: 6px`（x 範圍 746–994）。
 4×4 棋盤 `.board-stage` 寬 288px 置中（x 356–644），兩者不重疊。
@@ -57,7 +58,7 @@
 | `.view-play .board-stage` | `top: 112px` | 原 132px；縮圖條移入側欄後棋盤上移 |
 | `.play-tray` | `bottom: 16px` | 手牌區離畫布底邊 16px（v1.4.6 起右側已無 🎒 道具鈕） |
 | `#battle-fusion-hints` | `margin-left: 28px`（靜態排版，跟著 `.bv-player` 的 flex column ＋ `gap:10px` 排在資訊條下方） | 不再用絕對座標；大字模式資訊條長高時面板自動往下推。左緣 34 避開行動值條與 `50` 標籤、右界 306 不壓棋盤（356 起） |
-| `.damage-panel` | `left: 10px`（原 `right: 10px`） | 原本會壓進右側面板（x 746–994）；改掛怪物左側仍貼著怪物 |
+| `.damage-panel` | v1.5.3 起不再自己定位 | 已搬進 `#battle-side`（聖物卡下方，寬度由 flex 撐成 248），`position: static`；顯示時機見第十四節 |
 
 底部安全邊距換算：`fitScale()` 以 `min((innerWidth-16)/appW, (innerHeight-16)/appH, 1.6×字級)` 等比縮放，
 `transform-origin: top center`，高度受限時視窗本身還留有約 16px 餘裕，
@@ -285,7 +286,43 @@
 ### 一鏡到底
 - `setBattleView(view)` 收斂恆 `"play"`（舊呼叫點全相容）：`#battle-view` 恆帶 `view-play`、永不帶 `view-stage`；`#stage-scene` 收成精簡敵方橫幅（`top:40px`、高 64px，光錐／光池／地板 display:none）；`.board-stage` 恆 `top:112px` + `rotateX(0deg)`。
 - 已移除節點：`#monster-board`（3×3 舞台）、`#monster-strip`、`#eye-btn`、`#board-catcher`；`.is-resolving` 不再有例外放行對象。
-- `#damage-panel` 在 `bv-monster` 血條下方（AI 2 排版，`position: relative`）；危險脈衝改掛 `#stage-enemy-box`。
+- `#damage-panel` 已於 v1.5.3 搬到右側欄聖物卡下方（不再位於 `bv-top`）；危險脈衝改掛 `#stage-enemy-box`。
 
 ### 對應測試
 `run-tests.js` 21g（棋子數量／站位模板／佔格守衛／planPieceHits 溢出／光環同倍率／鏡像骰與次元魔鏡連動）；24／25 節改寫為一鏡到底＋全滅語意；`setSoloPiece(hp, atk)` 測試輔助取代直接覆寫 monsterHp。
+
+## 十四、放下棋盤（交鋒）排版修正（v1.5.3，AI 1）
+
+三條不變量（改這區塊前先讀完）：
+
+1. **右下兩顆按鈕兩態同座標**：`.is-gauntlet` 不再隱藏 `#hand` 與 `.play-hint`，
+   `.play-main` 的 flex 排版因此完全不動 → `#lift-btn`／`#confirm-btn` 在「拿起／放下」兩態座標逐一相同。
+   舊規則 `#battle-view.is-gauntlet #hand, .play-hint { display: none }` 正是「按鈕跑到畫面中央下方」的根因，已刪除。
+   `#battle-fusion-hints` 仍只在佈陣鏡頭出現（`.is-gauntlet` 收掉），不影響下方版面。
+2. **棋盤下沉＋上緣收縮**：`.board-stage` 全域加 `transform-origin: top center`（拿起態 transform 為 identity，不影響原版面）；
+   放下態 `top: 112px → 157px`（+45px）＋`perspective(1100px) rotateX(16deg) scale(.85)`。
+   因 origin 在上緣，縮放只往下吃掉空間：棋盤上緣 163、下緣 407，仍在操作提示列（414）與手牌（444）之上。
+   怪物血條下緣 68 → 棋盤上緣 163 之間留 95px 舞台高度，跳出的敵棋站得下且不頂到血條。
+   `.board-stage` 的 transition 同時包含 `top`，下沉不會瞬間跳位。
+3. **DAMAGE 框搬到側欄**：`#battle-side` 第 5 個區塊（聖物卡下方），`position: static`、寬度由 flex 撐成 248。
+   顯示規則：`.damage-panel { display: none }` ＋ `#battle-view.is-resolving .damage-panel { display: block }`；
+   `.damage-panel.guide-focus { display: block }` 只給教學導覽那一步（避免箭頭指向隱形節點）。
+   **不再**跟著 `is-gauntlet` 出現——手動放下棋盤檢視時維持隱藏。操作鎖仍只由 `.is-resolving` 負責。
+
+### 實測（Edge headless，座標為 1000×596 戰鬥畫布內、與縮放比無關）
+
+| 元件 | 拿起 | 放下 | 放下＋結算中 |
+|---|---|---|---|
+| `.board-stage` 框 | 356–644 ／ 112–406 | 369–631 ／ 157–413 | 同放下 |
+| 棋盤可見上／下緣 | 119 ／ 399 | 163 ／ 407 | 163 ／ 407 |
+| 敵棋 `.ep-fig`（列 0／列 2） | 130–172 ／ 238–280（站盤內） | 兩列都 131–165（並排站在棋盤後方） | 同放下 |
+| `#hand` | 444–580 | 444–580 | 444–580 |
+| `.play-hint` | 414–441 | 414–441 | 414–441 |
+| `#lift-btn` / `#confirm-btn` | 826–970 ／ 448–491・507–561 | 完全相同 | 完全相同 |
+| `.damage-panel` | `display: none` | `display: none` | 746–994 ／ 130–222（聖物卡 124 之下，零重疊） |
+
+### 對應測試
+`run-tests.js` v1.5.3 靜態檢查：DAMAGE 面板在 `#side-relic-card` 之後且只由 `.is-resolving` 顯示、
+`transform-origin: top center` ＋放下態 `top: 157px`／`scale(.85)`、
+`#battle-view.is-gauntlet #hand` 與 `.play-hint` 不再存在、`.damage-panel.guide-focus` 露出規則；
+執行期檢查 `setBoardLift()` 的 `aria-pressed` 切換（false／true）。

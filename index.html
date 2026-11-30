@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
 <meta charset="UTF-8">
@@ -95,17 +95,12 @@
           <div class="hp-bar" id="monster-hp"></div>
           <div class="hp-text" id="monster-hp-label"></div>
         </div>
-        <!-- v1.5.1 一鏡到底：即時總傷害數字框從觀戰舞台搬到怪物血條下方（浮動顯示） -->
-        <div class="damage-panel" id="damage-panel">
-          <p class="dmg-label">DAMAGE</p>
-          <p class="dmg-value" id="damage-total">0</p>
-          <p class="dmg-note" id="damage-note">等待攻擊</p>
-        </div>
       </div>
     </div>
 
-    <!-- 右側戰情面板（v1.3.6 排版整修）：戰報鈕在最上方，往下依序是怪物特性卡與聖物欄，
-         三塊等寬同欄，形成一整條垂直面板；日誌展開時往下推，不蓋住卡片 -->
+    <!-- 右側戰情面板（v1.3.6 排版整修）：戰報鈕在最上方，往下依序是怪物特性卡、聖物欄，
+         各區塊等寬同欄，形成一整條垂直面板；日誌展開時往下推，不蓋住卡片。
+         v1.5.3：DAMAGE 總傷害框是面板最底的第 5 塊（僅結算期間出現，見下方註解） -->
     <div id="battle-side">
       <button id="log-btn" title="戰鬥日誌">📜 戰報</button>
       <div id="log-wrap" class="collapsed">
@@ -124,10 +119,18 @@
         <p class="side-title">💎 聖物</p>
         <div id="side-relic-body"></div>
       </div>
+      <!-- v1.5.3：DAMAGE 總傷害框從怪物血條下方搬到聖物卡下方（側欄最底，出現時不推擠其他卡片）。
+           平時（佈陣／手動放下棋盤檢視）display:none，只有「確認攻擊」結算演出期間
+           （#battle-view.is-resolving）才浮現，詳見 CSS「DAMAGE 總傷害框」段。 -->
+      <div class="damage-panel" id="damage-panel">
+        <p class="dmg-label">DAMAGE</p>
+        <p class="dmg-value" id="damage-total">0</p>
+        <p class="dmg-note" id="damage-note">等待攻擊</p>
+      </div>
     </div>
 
     <!-- 敵方頭像列（v1.5.0 一鏡到底）：舊的 3×3 怪物陣型舞台收成上方一條精簡橫幅，
-         敵方棋子本體直接站在下方 5×5 主棋盤上排；DAMAGE 面板在怪物血條下方（bv-top）。
+         敵方棋子本體直接站在下方 5×5 主棋盤上排；DAMAGE 面板已移到右側欄聖物卡下方（結算期間才顯示）。
          v1.5.2：怪物頭像已搬進 bv-top 怪物資訊列，舞台只剩燈光裝飾（結算聚光效果沿用） -->
     <div class="stage-scene" id="stage-scene">
       <div class="spotlight"></div>
@@ -140,9 +143,9 @@
       <div id="board"></div>
     </div>
 
-    <!-- 圖二：出牌列（v1.5.1 一鏡到底：眼睛切換鈕已移除，佈陣恆為主棋盤鏡頭） -->
+    <!-- 圖二：出牌列（v1.5.1 一鏡到底：眼睛切換鈕已移除，佈陣恆為主棋盤鏡頭）
+         v1.5.5：棋盤與手牌之間的操作提示條已永久移除（不佔垂直高度、不壓行動值條） -->
     <div class="play-tray" id="play-tray">
-      <p class="hint play-hint">點手牌，再點棋盤放置；拖曳可換位、拖回手牌區收回</p>
       <div class="play-main">
         <div id="hand">
           <!-- 手牌分兩行：上行＝藍色數字卡、下行＝紅色機制卡＋白色物品卡＋詛咒卡 -->
@@ -251,6 +254,7 @@
     <h3>⚙ 選項</h3>
     <div id="opt-groups"></div>
     <p class="options-foot">設定會自動記住，下次開啟遊戲沿用。</p>
+    <button id="options-replay-tutorial">🎓 重看新手教學</button>
     <button id="options-close-btn">關閉</button>
   </div>
 </div>

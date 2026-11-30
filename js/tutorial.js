@@ -14,40 +14,47 @@
  *   finishTutorial()    收尾：還原正式牌組與地圖，回到地圖畫面
  * ============================================================ */
 
+/* v1.5.5：文案極簡化——「動作指令＋核心重點」，每句 ≤ 25 字、每步 1～2 句。
+ *   **關鍵字** 會在提示框內渲染成亮色粗體（guideMarkup），玩家掃一眼就懂。 */
 const TUTORIAL_TEXT = {
-  stageTour: "剛剛那一擊的總傷害顯示在怪物血條下方的 DAMAGE 面板；右側的戰鬥日誌記錄每一步結算。" +
-    "棋盤上排的暗紅色格子是「敵方棋子」——它右下角的數字就是它反擊時扣你行動值的傷害。" +
-    "每顆棋子都有獨立血量，把全部棋子打倒就贏了。",
-  stage: "棋盤上排的暗紅色格子是「敵方棋子」——右下角數字是它打你的傷害，打倒全部棋子獲勝。",
-  pick: "嗨！我是燈燈，地牢裡的小提燈。先點一張藍色手牌——卡片上的數字就是它的傷害。",
-  board: "點棋盤上任何一格，把它放下。之後想換位置，直接拖曳就能換位；拖回手牌區可以收回。" +
-    "放卡前會先預覽：綠框＝可放、紅框＝不行（敵方棋子佔的格子也不能放）。",
-  mech: "紅色是機制卡，不會自己打人，但會強化旁邊的數字卡。把「狂暴」放到數字卡旁邊，周圍數字 ×2。" +
-    "⚠️ 注意：範圍機制卡的光環敵我無差別——波及敵方棋子時，它的攻擊力也會被你養大（拖曳時會顯示 6 → 12 紅色警告）！",
-  item: "白色是物品卡，每回合會自動回到手上，不佔抽牌名額——把它放到棋盤上，按「確認攻擊」時才會生效。點「狙擊」，本回合總傷害 ×1.5 且無視減傷；觸發一次後這一回合就用掉了，下一回合還會再發回手上。",
-  confirm: "最後按「確認攻擊」，棋盤上的卡會一起打向敵方棋子（每張卡打離它最近的那顆，溢出傷害流到下一顆）。超新星骰要貼著數字卡放——引爆波才掃得到旁邊的卡。",
-  repeat: "不錯！敵方棋子還沒全部倒下。把手上剩下的卡都放上棋盤（超新星骰貼著數字卡），再按一次「確認攻擊」看看連鎖引爆。",
+  stageTour: "右側 **DAMAGE** 是總傷害，**日誌**記錄每一步。" +
+    "暗紅格＝**敵方棋子**，右下數字是牠的反擊傷害。",
+  stage: "暗紅格是**敵方棋子**，右下數字＝牠的反擊傷害；打倒全部棋子就贏。",
+  pick: "點一張**藍色數字卡**——卡上的數字就是傷害。",
+  board: "點棋盤空格放下。**綠框**＝可放、紅框＝不行；拖曳可換位。",
+  mech: "**紅色**是機制卡，強化相鄰數字卡。" +
+    "⚠️ **無差別光環**也會養大敵棋，放之前看清楚 6 → 12！",
+  item: "**白色**是物品卡，放上**棋盤**生效、每回合自動回手。" +
+    "點「狙擊」本回合總傷 ×1.5。",
+  confirm: "按「**確認攻擊**」放下棋盤交鋒。" +
+    "每張卡打最近的敵棋，溢出傷害流到下一顆。",
+  repeat: "敵棋還沒倒。把剩下的卡放上棋盤，再按「確認攻擊」看**連鎖引爆**。",
 };
 
-/* 勝利後的總結頁（按「下一步」翻頁；最後一頁按鈕＝完成教學） */
+/* 提示框高亮：**關鍵字** → 亮色粗體；textContent 同步寫純文字當降級路徑 */
+function guidePlain(text) {
+  return String(text).replace(/\*\*/g, "");
+}
+function guideMarkup(text) {
+  // 內嵌樣式：高亮不依賴 style.css（共用工作樹中 CSS 常被其他 session 重寫）
+  return String(text).replace(/\*\*(.+?)\*\*/g, '<b class="hl" style="color:#f2c14e;font-weight:bold">$1</b>');
+}
+
+/* 勝利後的總結頁（按「下一步」翻頁；最後一頁按鈕＝完成教學）
+ *   v1.5.5：同樣壓到 1～2 句，並改寫成 5×5 共用棋盤的現行規則
+ *   （舊版 4×4 佈局、休息點手動熔合等過時說明已刪除）。 */
 const TUTORIAL_SUMMARY = [
   {
-    text: "打倒了！複習一下：藍色＝傷害、紅色＝強化周圍的卡、白色＝物品卡（每回合自動入手，放上棋盤生效一次，回合結束收回）。" +
-      "拖曳可以換位置、拖回手牌區可以收回；放置前的綠框＝可放、紅框＝不行；星號閃爍＝這格會被機制影響。" +
-      "結算時每張卡落地會累積「連鎖 ×N」、音調越來越高；超新星骰貼著數字卡放，會引爆周圍追射一輪——盤面炸開就是這款遊戲的爽感來源。" +
-      "敵方棋子站在棋盤上排：每顆獨立血量、逐顆反擊；範圍機制卡的光環敵我無差別，拖曳時的紅色「6 → 12」警告就是在提醒你別把敵棋養大。",
+    text: "**藍色**＝傷害、**紅色**＝強化周圍、**白色**＝物品卡。" +
+      "拖曳換位，**綠框**＝可放、紅框＝不行。",
     focus: null,
   },
   {
-    text: "畫面左邊那條藍色長條是你的「行動值」（AP）：怪物每回合攻擊會扣它，水位下降就是行動值變少。" +
-      "歸零之後你還能把那個回合打完——但如果那一擊打不死怪物，就會失敗。" +
-      "每打贏一場都會恢復行動值，擊倒愈多怪物、恢復愈多。",
+    text: "左邊藍色長條＝**行動值（AP）**，歸零後還能打完這回合，但打不死就失敗。",
     focus: "player-hp-wrap",
   },
   {
-    text: "地圖上有七種地點：⚔️ 戰鬥／💀 精英（更強、獎勵更好）／🔥 鍛造爐（融合卡牌）／⛲ 聖泉（恢復行動值）／" +
-      "🏟️ 競技場（高風險高報酬）／🏕️ 休息（升級・刪牌・熔合卡牌）／👑 BOSS。" +
-      "沿著路線往上走，打倒每輪最後的 BOSS 就進入下一輪，怪物會愈來愈強。",
+    text: "地圖七種地點：⚔️戰鬥、💀**精英**、🔥鍛造、⛲**聖泉**、🏟️競技、🏕️休息、👑BOSS。",
     focus: null,
   },
 ];
@@ -150,7 +157,14 @@ function showGuide(text, focusId, btnText) {
   const box = document.getElementById("guide");
   if (!box) return;
   box.classList.remove("hidden");
-  document.getElementById("guide-text").textContent = text;
+  const txt = document.getElementById("guide-text");
+  if (txt) {
+    // 先寫純文字（無 innerHTML 的環境／測試可讀），再渲染亮色粗體高亮
+    txt.textContent = guidePlain(text);
+    if (typeof txt.innerHTML === "string" || "innerHTML" in txt) {
+      txt.innerHTML = guideMarkup(text);
+    }
+  }
   const btn = document.getElementById("guide-btn");
   if (btn) {
     if (btnText) {
@@ -287,6 +301,7 @@ function finishTutorial() {
   tutorial.active = false;
   battle.tutorial = false;
   hideGuide();
+  markTutorialSeen();   // 跳過或完成都算看過：下次開啟不再自動彈出
   const saved = tutorial.saved;
   tutorial.saved = null;
   if (saved) {
@@ -305,4 +320,38 @@ function finishTutorial() {
   updateHud();
   renderMap();
   showScreen("map");
+}
+
+/* ===== v1.5.5：「跳過教學」記憶與「重看新手教學」入口 =====
+ *   tutorialSeenKey 寫入 localStorage：玩家按過「跳過教學」或走完總結，
+ *   下次開遊戲就不再強制播教學（選項面板可按「重看新手教學」重播）。
+ *   localStorage 不存在（無痕／測試環境）時一律視為「沒看過」，功能不報錯。 */
+const TUTORIAL_SEEN_KEY = "pixelDungeon.tutorialSeen";
+
+function tutorialShouldAutoStart() {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage) return true;
+    return localStorage.getItem(TUTORIAL_SEEN_KEY) !== "1";
+  } catch (e) {
+    return true;
+  }
+}
+
+function markTutorialSeen() {
+  try {
+    if (typeof localStorage === "undefined" || !localStorage) return;
+    localStorage.setItem(TUTORIAL_SEEN_KEY, "1");
+  } catch (e) { /* 私密模式／額度滿：忽略，不影響遊戲 */ }
+}
+
+// 選項面板的「重看新手教學」：清掉記憶並立刻重播（正式進度由 startTutorial 存檔還原）
+function replayTutorial() {
+  try {
+    if (typeof localStorage !== "undefined" && localStorage) {
+      localStorage.removeItem(TUTORIAL_SEEN_KEY);
+    }
+  } catch (e) { /* 忽略 */ }
+  if (typeof closeOptions === "function") closeOptions();
+  if (tutorial.active) return;   // 已經在教學中就不要再疊一層
+  startTutorial();
 }

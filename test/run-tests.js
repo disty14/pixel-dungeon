@@ -4004,6 +4004,52 @@ const TEST_CODE = `
     battle.board = newBoard();
   }
 
+  /* ===== v1.5.5 教學體驗：極簡文案／高亮／跳過記憶 ===== */
+  {
+    const keys = Object.keys(TUTORIAL_TEXT);
+    const plain = (t) => String(t).replace(/\\*\\*/g, "");
+    const sentences = (t) => plain(t).split(/[。！？]/).filter(x => x.trim().length > 0);
+    const longest = (t) => Math.max.apply(null, sentences(t).map(x => x.trim().length));
+    ok("教學極簡：每步 ≤ 2 句（" + keys.map(k => sentences(TUTORIAL_TEXT[k]).length).join("/") + "）",
+      keys.length >= 6 && keys.every(k => sentences(TUTORIAL_TEXT[k]).length <= 2));
+    ok("教學極簡：每句 ≤ 30 字（" + keys.map(k => longest(TUTORIAL_TEXT[k])).join("/") + "）",
+      keys.every(k => longest(TUTORIAL_TEXT[k]) <= 30));
+    ok("教學極簡：總結頁每頁 ≤ 2 句",
+      TUTORIAL_SUMMARY.every(pg => sentences(pg.text).length <= 2));
+
+    const allText = keys.map(k => TUTORIAL_TEXT[k]).concat(TUTORIAL_SUMMARY.map(pg => pg.text)).join("");
+    ok("教學同步 5×5：講敵方棋子站位與反擊",
+      plain(allText).indexOf("敵方棋子") >= 0 && plain(allText).indexOf("反擊") >= 0);
+    ok("教學同步 5×5：機制卡講無差別光環會養大敵棋", plain(allText).indexOf("無差別光環") >= 0);
+    ok("教學同步 5×5：確認攻擊＝放下棋盤交鋒", plain(allText).indexOf("放下棋盤交鋒") >= 0);
+    ok("教學內容：已無 4×4 過時說法", allText.indexOf("4×4") < 0);
+    ok("教學內容：總結頁不再提休息點手動熔合", allText.indexOf("休息（升級・刪牌・熔合") < 0);
+
+    ok("教學高亮：guideMarkup 產生 .hl 粗體",
+      guideMarkup("**戰地熔合**").indexOf('<b class="hl"') >= 0 &&
+      guideMarkup("**戰地熔合**").indexOf("戰地熔合") >= 0);
+    ok("教學高亮：guidePlain 去掉標記", guidePlain("**戰地熔合**測試") === "戰地熔合測試");
+    showGuide(TUTORIAL_TEXT.mech, "hand-red");
+    const gt = document.getElementById("guide-text");
+    ok("教學高亮：提示框同時寫純文字與高亮 HTML",
+      gt.textContent.indexOf("**") < 0 && gt.textContent.indexOf("無差別光環") >= 0 &&
+      gt.innerHTML.indexOf('<b class="hl"') >= 0);
+    hideGuide();
+
+    const store = {};
+    globalThis.localStorage = {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; },
+    };
+    ok("教學記憶：沒看過 → 自動播放", tutorialShouldAutoStart() === true);
+    markTutorialSeen();
+    eq("教學記憶：寫入 localStorage", store[TUTORIAL_SEEN_KEY], "1");
+    ok("教學記憶：看過後不再自動彈出", tutorialShouldAutoStart() === false);
+    delete globalThis.localStorage;
+    ok("教學記憶：沒有 localStorage 也不報錯（視為沒看過）", tutorialShouldAutoStart() === true);
+  }
+
   return results;
 })()
 `;
@@ -4589,27 +4635,25 @@ const TEST_CODE = `
       "index.html 放下棋盤鈕在確認攻擊上方"],
     [css.indexOf("#battle-view.is-gauntlet .board-stage") >= 0 &&
       css.indexOf("#battle-view.is-gauntlet .cell.enemy-pawn .ep-fig") >= 0 &&
-      css.indexOf("translateY(calc(-54px * var(--r, 0) - 58px))") >= 0,
+      css.indexOf("translateY(calc(-54px * var(--r, 0) - 121px))") >= 0,
       "CSS 放下態：棋盤下傾＋敵棋依欄位跳出並排（ep-fig／--r）"],
     [/\.board-stage \{[^}]*transform-origin: top center;/.test(css) &&
-      /#battle-view\.is-gauntlet \.board-stage \{\s*top: 187px;\s*transform: perspective\(900px\) rotateX\(16deg\) scale\(\.95\);/
+      /#battle-view\.is-gauntlet \.board-stage \{\s*top: 230px;\s*transform: perspective\(1100px\) rotateX\(10deg\) scale\(\.98\);/
         .test(css),
-      "v1.5.4 放下態棋盤下沉 75px（top 187／900px 透視／.95）＋手牌半收折讓出空間"],
-    [css.indexOf("#battle-view.is-gauntlet #hand") >= 0 &&
-      css.indexOf("#battle-view.is-gauntlet .play-hint") >= 0 &&
-      css.indexOf("translateY(42%) scale(.85)") >= 0 &&
-      css.indexOf("#battle-view.is-gauntlet .play-side") < 0,
-      "v1.5.4 放下態手牌與提示列貼底半收折，右側 .play-side 按鈕不變形"],
+      "v1.5.5 放下態棋盤下沉 118px（top 230）＋1100px 透視 rotateX(10) scale(.98)"],
+    [/#battle-view\.is-gauntlet #hand \{[^}]*opacity: 0;[^}]*visibility: hidden;[^}]*pointer-events: none;/.test(css) &&
+      css.indexOf("display: none;") >= 0 &&
+      /\.play-side #lift-btn,\s*\n\.play-side #confirm-btn \{[^}]*width: 144px;[^}]*white-space: nowrap;/.test(css),
+      "v1.5.5 放下態手牌整區隱藏（保留佔位）＋右下按鈕鎖死尺寸與單行文字"],
     [css.indexOf(".damage-panel { display: none; }") >= 0 &&
       css.indexOf(".damage-panel.guide-focus { display: block; }") >= 0 &&
       css.indexOf("#battle-view.is-gauntlet .damage-panel") < 0,
       "v1.5.3 DAMAGE 框預設隱藏、僅確認攻擊結算期間浮現"],
-    [css.indexOf("#battle-view.is-gauntlet .cell.enemy-pawn svg { width: 60px; height: 60px;") >= 0 &&
-      css.indexOf("#battle-view.is-gauntlet .ep-fig .enemy-atk") >= 0 &&
-      /#battle-view\.is-gauntlet \.ep-fig \.enemy-atk \{[^}]*top: -17px;/.test(css),
-      "v1.5.4 放下態敵棋放大到 60px＋攻擊徽章懸浮頭頂"],
-    [css.indexOf(".play-hint { padding-left: 331px; }") >= 0,
-      "CSS 操作提示左緣對齊 5×5 棋盤"],
+    [/#battle-view\.is-gauntlet \.cell\.enemy-pawn \.ep-fig svg,[^}]*width: 64px;[^}]*height: 64px;/.test(css) &&
+      /#battle-view\.is-gauntlet \.ep-fig \.enemy-atk \{[^}]*top: -18px;/.test(css),
+      "v1.5.5 放下態並排立繪 64px＋攻擊力徽章懸浮頭頂"],
+    [css.indexOf("play-hint") < 0 && html.indexOf('play-hint') < 0,
+      "v1.5.5 操作提示條已永久移除（CSS 與 DOM 皆無殘留）"],
     [css.indexOf("h1 { text-shadow: none; }") >= 0,
       "CSS 標題重影文字已移除"],
     [html.indexOf('id="stage-enemy-box"') < 0 &&
@@ -4619,6 +4663,17 @@ const TEST_CODE = `
       "main.js 確認攻擊自動放下＋切換鈕接線"],    [battleUiSrc.indexOf('x.card.owner === "enemy"') >= 0 &&
       bfSrc.indexOf('a.owner === "enemy"') >= 0,
       "融合掃描器排除敵方棋子（防 findMerge 誤判）"],
+    [html.indexOf('id="options-replay-tutorial"') >= 0 && html.indexOf("重看新手教學") >= 0,
+      "選項面板有「重看新手教學」按鈕"],
+    [mainSrc.indexOf("options-replay-tutorial") >= 0 && mainSrc.indexOf("replayTutorial()") >= 0,
+      "重看新手教學已接線 replayTutorial"],
+    [/function finishTutorial[\s\S]{0,400}markTutorialSeen\(\)/.test(tutorialSrc),
+      "跳過／完成教學都會寫入 localStorage 記憶"],
+    [/tutorialShouldAutoStart\(\)[\s\S]{0,160}startTutorial\(\)/.test(mainSrc),
+      "主畫面：看過教學就直接進地圖"],
+    [tutorialSrc.indexOf("function replayTutorial") >= 0 &&
+      tutorialSrc.indexOf("removeItem(TUTORIAL_SEEN_KEY)") >= 0,
+      "replayTutorial 會清掉記憶後重播"],
   ];
   for (const [okc, name] of jsChecks) {
     if (okc) { pass++; console.log("  PASS  " + name); }

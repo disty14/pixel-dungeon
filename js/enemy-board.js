@@ -20,6 +20,104 @@
 // 輔助／吞噬卡（生命之泉、聖光祭壇、獻祭、雙生連結…）僅限友軍。
 const ENEMY_AURA_MECHS = ["boost", "berserk", "chain", "parity", "overclock", "amp_tower"];
 
+/* ============================================================
+ * 【敵方紫色機制卡】（v1.6.0）
+ *   敵棋分兩種類別（piece.kind）：
+ *     "number"（預設）＝紫色點數卡，卡面中央是大號攻擊點數。
+ *     "mech"          ＝紫色機制卡，卡面是圖示＋角標＋名稱，
+ *                        結算時對「相鄰的敵方數字卡」施加真實的加法／乘法增益。
+ *   增益一律走 enemyEffectiveAttack()：反擊、意圖列、拖曳預覽、鏡像骰讀值共用同一條算式，
+ *   所以「敵方增幅 +3／敵方狂暴 ×1.5／冰霜凍結 +2」是真的會打到你身上的數字。
+ * ============================================================ */
+const ENEMY_MECHS = {
+  boost: {
+    name: "敵方增幅", icon: "boost", badge: "+3",
+    kind: "add", amount: 3,
+    desc: "相鄰的敵方數字卡攻擊 +3（與玩家增幅同語意，只是幫敵人）。",
+  },
+  berserk: {
+    name: "敵方狂暴", icon: "berserk", badge: "×1.5",
+    kind: "mult", amount: 1.5,
+    desc: "相鄰的敵方數字卡攻擊 ×1.5（無條件進位）。",
+  },
+  frost: {
+    name: "冰霜凍結", icon: "block", badge: "❄+2",
+    kind: "add", amount: 2,
+    desc: "凍結周圍的空氣：相鄰的敵方數字卡攻擊 +2，反擊時一起打回來。",
+  },
+};
+
+// 生成順序（依層數輪替，讓不同場次看到的機制卡不一樣）
+const ENEMY_MECH_ORDER = ["boost", "berserk", "frost"];
+
+// 棋子類別（舊資料沒有 kind → 一律視為數字卡，測試輔助 setSoloPiece 也相容）
+function enemyPieceKind(piece) {
+  return (piece && piece.kind === "mech") ? "mech" : "number";
+}
+
+function enemyMechDef(piece) {
+  if (enemyPieceKind(piece) !== "mech") return null;
+  return ENEMY_MECHS[piece.mech] || ENEMY_MECHS.boost;
+}
+
+// 覆蓋這顆「敵方數字卡」的敵方機制卡（八鄰域；機制卡彼此不互相加成）
+function enemyMechBuffs(piece) {
+  const out = [];
+  if (!piece || enemyPieceKind(piece) !== "number") return out;
+  for (const other of (battle.enemyPieces || [])) {
+    if (!other || !other.alive || other === piece) continue;
+    const def = enemyMechDef(other);
+    if (!def) continue;
+    if (Math.abs(other.r - piece.r) > 1 || Math.abs(other.c - piece.c) > 1) continue;
+    out.push({ piece: other, def });
+  }
+  return out;
+}
+
+// 給 UI／data-desc 用的完整說明（拿起狀態滑過或點擊就看得到）
+function enemyPieceDesc(piece) {
+  if (!piece) return "";
+  const eff = (typeof enemyEffectiveAttack === "function") ? enemyEffectiveAttack(piece) : piece.attack;
+  const def = enemyMechDef(piece);
+  if (def) {
+    return `${def.name}（敵方機制卡）｜${def.desc}　血量 ${piece.hp != null ? piece.hp : "?"}`;
+  }
+  const buffed = eff !== piece.attack ? `（含光環／敵方機制卡 ${piece.attack}→${eff}）` : "";
+  return `敵方數字卡：攻擊 ${eff}${buffed}／血量 ${piece.hp != null ? piece.hp : "?"}（打倒全部敵棋獲勝）`;
+}
+
+/* 敵棋在格子裡的完整內容：紫色卡面（拿起）＋立繪（放下）。
+ *   兩者同時存在，由 css/enemy-cards.css 依 #battle-view.is-gauntlet / .board-down 決定顯示哪一個；
+ *   opts.warnAtk 帶入時（拖曳光環預覽）兩個面都會顯示「old→new」紅字。 */
+function enemyPieceInnerHtml(piece, opts) {
+  const o = opts || {};
+  const def = enemyMechDef(piece);
+  const eff = (typeof enemyEffectiveAttack === "function") ? enemyEffectiveAttack(piece) : piece.attack;
+  const changed = !def && eff != null && piece.attack != null && eff !== piece.attack;
+  const faceValue = def ? def.badge : (changed ? `${piece.attack}→${eff}` : String(piece.attack));
+  const warnText = o.warnAtk != null ? String(o.warnAtk) : null;
+  const shown = warnText != null ? warnText : (o.shownValue != null ? String(o.shownValue) : faceValue);
+  const warnCls = warnText != null ? " warn" : "";
+  const svg = (key) => (typeof pxSvg === "function" ? pxSvg(key) : "");
+
+  if (def) {
+    // 敵方紫色機制卡：圖示＋角標＋名稱（角標＝增益內容，滑過可看說明）
+    return `<span class="ep-card ep-card-mech" data-kind="mech">` +
+      `<span class="ep-mech-icon">${svg(def.icon)}</span>` +
+      `<span class="ep-mech-badge">${def.badge}</span>` +
+      `<span class="ep-mech-name">${def.name}</span>` +
+      `<span class="ep-card-corner"></span>` +
+      `</span>` +
+      `<span class="ep-fig">${svg(piece.icon || "monster")}<span class="enemy-atk${warnCls}">${shown}</span></span>`;
+  }
+  return `<span class="ep-card ep-card-num" data-kind="number">` +
+    `<span class="ep-num-value">${shown}</span>` +
+    `<span class="ep-card-corner"></span>` +
+    `</span>` +
+    `<span class="ep-fig">${svg(piece.icon || "monster")}<span class="enemy-atk${warnCls}">${shown}</span></span>`;
+}
+
+
 // 棋子站位模板（5×5，上排 row 0 優先，其次列 1）：
 //   全部集中在列 0～1 → 列 2～4 恆淨空（≥15 格），
 //   任何時候都保證有完整 2×2 空間（防卡死多格卡與戰地熔合）。
@@ -102,6 +200,7 @@ function spawnEnemyPieces(cfg, nodeType) {
     id: "ep" + i,
     owner: "enemy",       // 陣營屬性：player 卡／enemy 棋（空格兩邊都沒有）
     r, c,
+    kind: "number",       // v1.6.0：預設紫色點數卡；下面再依層數改派機制卡
     attack: perPiece[i],
     hp: maxHp,
     maxHp,
@@ -109,6 +208,16 @@ function spawnEnemyPieces(cfg, nodeType) {
     alive: true,
     cleared: false,   // v1.5.1：擊殺時才轉 true（佔位釋放的狀態標記）
   }));
+  // v1.6.0：敵方紫色機制卡配發——第 2 層起 1 張、BOSS 2 張（第 1 場教學維持全數字卡）。
+  //   改派只換卡面類別與增益來源，不增不減敵棋數量與總攻擊水位。
+  const mechCount = nodeType === "boss" ? 2 : ((run.layer || 0) >= 2 ? 1 : 0);
+  for (let i = 0; i < mechCount && i < battle.enemyPieces.length; i++) {
+    // 中間的棋子優先改派（兩側留數字卡吃增益，玩家才看得懂效果）
+    const piece = battle.enemyPieces[(i * 2 + 1) % battle.enemyPieces.length];
+    if (!piece) continue;
+    piece.kind = "mech";
+    piece.mech = ENEMY_MECH_ORDER[((run.layer || 0) + i) % ENEMY_MECH_ORDER.length];
+  }
   // 聚合值：血條／意圖／危險判定都吃這兩個（語意與舊制完全一致）
   battle.monsterMaxHp = battle.enemyPieces.reduce((s, p) => s + p.maxHp, 0);
   battle.monsterDmg = battle.enemyPieces.reduce((s, p) => s + p.attack, 0);
@@ -168,6 +277,11 @@ function enemyEffectiveAttack(piece, extra) {
     } else if (params.mult) {
       val = Math.round(val * params.mult);
     }
+  }
+  // v1.6.0：相鄰的敵方紫色機制卡（敵方增幅／敵方狂暴／冰霜凍結）—只作用在數字卡上
+  for (const b of enemyMechBuffs(piece)) {
+    if (b.def.kind === "add") val += b.def.amount;
+    else if (b.def.kind === "mult") val = Math.round(val * b.def.amount);
   }
   return Math.max(1, Math.round(val));
 }

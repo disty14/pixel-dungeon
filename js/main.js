@@ -107,7 +107,10 @@ loadOptions();
     if (tutorial.active && tutorial.done) tutorialNext();   // 勝利後：翻總結頁／最後一頁結束教學
   });
   const skipBtn = document.getElementById("guide-skip");
+  // v1.5.5：跳過＝立即收掉引導並寫入 localStorage（下次不再自動彈出，選項可重看）
   if (skipBtn) skipBtn.addEventListener("click", () => finishTutorial());
+  const replayBtn = document.getElementById("options-replay-tutorial");
+  if (replayBtn) replayBtn.addEventListener("click", () => replayTutorial());
 })();
 
 /* ===== 啟動：資料初始化後直接啟用主畫面（同步，不播轉場） ===== */
@@ -116,5 +119,7 @@ activateScreen("title");
 if (typeof I18N !== "undefined") I18N.init();   // 英文模式：載入時套用翻譯
 
 document.getElementById("title-start-btn").addEventListener("click", () => {
-  startTutorial();   // 先打教學關卡，教學結束（或跳過）才進地圖
+  // v1.5.5：看過（或跳過）教學就直進地圖；想看：選項 →「重看新手教學」
+  if (tutorialShouldAutoStart()) startTutorial();
+  else { renderMap(); showScreen("map"); }
 });

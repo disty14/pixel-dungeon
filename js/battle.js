@@ -392,7 +392,10 @@ function placeCardAt(card, r, c) {
   if (card.type === "number" && card.dice === "mirror") {
     const upPiece = r > 0 && typeof enemyAt === "function" ? enemyAt(r - 1, c) : null;
     const up = r > 0 ? battle.board[r - 1][c] : null;
-    const src = upPiece ? upPiece.attack : (up && up.type === "number" ? up.value : 1);
+    // v1.6.0：敵方紫色數字卡吃得到相鄰機制卡增益 → 鏡像骰讀「實際攻擊」而不是原始值
+    const src = upPiece
+      ? ((typeof enemyEffectiveAttack === "function") ? enemyEffectiveAttack(upPiece) : upPiece.attack)
+      : (up && up.type === "number" ? up.value : 1);
     card.value = Math.round(src) + (DICE_TRAITS.mirror.addPerLevel || 2) * (card.level || 0);
     log(`🪞 鏡像骰：複製正上方${upPiece ? "敵棋攻擊" : "數值"} ${src} → ${card.value}`);
   }
@@ -416,7 +419,9 @@ function placeCardAt(card, r, c) {
     }
     if (typeof aliveEnemyPieces === "function") {
       for (const piece of aliveEnemyPieces()) {
-        best = Math.max(best == null ? -Infinity : best, piece.attack || 0);
+        // v1.6.0：讀含敵方機制卡增益後的實際攻擊
+        const atk = (typeof enemyEffectiveAttack === "function") ? enemyEffectiveAttack(piece) : (piece.attack || 0);
+        best = Math.max(best == null ? -Infinity : best, atk);
       }
     }
     card.value = Math.round(best == null ? 1 : best) + (DICE_TRAITS.dimension_mirror.addPerLevel || 5) * (card.level || 0);

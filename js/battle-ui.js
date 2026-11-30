@@ -365,10 +365,15 @@ function showEnemyAuraPreview(card, r, c, opts) {
 }
 
 /* ============================================================
- * 【棋盤拿起／放下雙態】（v1.5.2）
- *   拿起（預設）：佈陣特寫——手牌可見、棋盤立起、敵棋站在盤內格。
- *   放下：交鋒舞台——手牌收起、棋盤微幅下傾收縮、敵棋依原欄位（col 0..4）
- *      「跳出」並排站在棋盤正後方舞台線（盤內原格留虛線佔位），DAMAGE 框浮現。
+ * 【棋盤拿起／放下雙態】（v1.5.3）
+ *   拿起（預設）：佈陣特寫——棋盤上緣 top 112px、敵棋站在盤內格。
+ *   放下：交鋒舞台——棋盤整塊往下沉 53px（top 165px）並微幅下傾收縮，
+ *      在怪物血條與棋盤上緣之間留出舞台高度，敵棋依原欄位（col 0..4）
+ *      「跳出」並排站在棋盤正後方舞台線（盤內原格留虛線佔位）。
+ *      v1.5.3：手牌區與操作提示列維持原位置可見（不再 display:none），
+ *      所以右下角「✋ 拿起棋盤」與「確認攻擊」兩態座標完全相同；
+ *      操作鎖定交給 .is-resolving（真的按下確認攻擊、播結算動畫時才鎖）。
+ *      DAMAGE 總傷害框已搬到右側欄聖物卡下方，只在結算演出期間（.is-resolving）出現。
  *   純 UI 狀態（#battle-view.is-gauntlet），不碰任何傷害計算；
  *   確認攻擊自動放下、結算完進下一回合由 renderBattle 自動收回拿起。
  * ============================================================ */
@@ -383,7 +388,13 @@ function setBoardLift(lifted) {
   if (lifted) v.classList.remove("is-gauntlet");
   else v.classList.add("is-gauntlet");
   const btn = document.getElementById("lift-btn");
-  if (btn) btn.textContent = lifted ? "👁️ 放下棋盤" : "✋ 拿起棋盤";
+  if (btn) {
+    btn.textContent = lifted ? "👁️ 放下棋盤" : "✋ 拿起棋盤";
+    // 視角切換鈕是 toggle：讓讀屏與樣式知道目前是不是「放下」狀態
+    if (typeof btn.setAttribute === "function") {
+      btn.setAttribute("aria-pressed", lifted ? "false" : "true");
+    }
+  }
 }
 
 // v1.4.3：只重建傳入座標集合的棋盤格（戰地熔合用，避免結算動畫途中整盤 innerHTML 重建造成閃爍）// cells：[{r,c}] 或 Set<"r,c">
