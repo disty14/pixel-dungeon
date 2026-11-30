@@ -61,6 +61,7 @@ function syncMonsterHpFromPieces() {
 function killEnemyPiece(piece) {
   piece.alive = false;
   piece.hp = 0;
+  piece.cleared = true;   // v1.5.1：佔位已從棋盤陣列釋放（演出層據此移除棋子圖示）
   syncMonsterHpFromPieces();
   if (typeof floatBoardBadge === "function") {
     floatBoardBadge(piece.r, piece.c, "💀", "debuff");
@@ -106,6 +107,7 @@ function spawnEnemyPieces(cfg, nodeType) {
     maxHp,
     icon,
     alive: true,
+    cleared: false,   // v1.5.1：擊殺時才轉 true（佔位釋放的狀態標記）
   }));
   // 聚合值：血條／意圖／危險判定都吃這兩個（語意與舊制完全一致）
   battle.monsterMaxHp = battle.enemyPieces.reduce((s, p) => s + p.maxHp, 0);
@@ -127,9 +129,9 @@ function spawnEnemyPieces(cfg, nodeType) {
 function enemyAuraList(piece, extra) {
   const list = [];
   const seen = new Set();
-  const scan = (card, mr, mc) => {
+  const scan = (card, mr, mc, force) => {
     if (!card || card.type !== "mech" || !ENEMY_AURA_MECHS.includes(card.mech)) return;
-    if (!(Math.abs(mr - piece.r) <= 1 && Math.abs(mc - piece.c) <= 1)) return;
+    if (!force && !(Math.abs(mr - piece.r) <= 1 && Math.abs(mc - piece.c) <= 1)) return;
     list.push({ card, r: mr, c: mc, params: mechParams(card) });
   };
   for (let r = 0; r < CONFIG.gridSize; r++) {
@@ -140,7 +142,14 @@ function enemyAuraList(piece, extra) {
       scan(card, r, c);
     }
   }
-  if (extra) scan(extra.card, extra.r, extra.c);
+  if (extra && extra.card) {
+    // 假想放置：以「卡的完整佔格」檢查覆蓋（1×1 機制卡等於錨點；多格光環卡直接支援）
+    const cells = (typeof shapeCells === "function")
+      ? shapeCells(extra.card, extra.r, extra.c)
+      : [{ r: extra.r, c: extra.c }];
+    const covers = cells.some(p => Math.abs(p.r - piece.r) <= 1 && Math.abs(p.c - piece.c) <= 1);
+    if (covers) scan(extra.card, extra.r, extra.c, true);
+  }
   return list;
 }
 
@@ -167,6 +176,65 @@ function enemyEffectiveAttack(piece, extra) {
 function mechAffectsEnemy(card, r, c) {
   if (!card || card.type !== "mech" || !ENEMY_AURA_MECHS.includes(card.mech)) return false;
   return aliveEnemyPieces().some(p => Math.abs(p.r - r) <= 1 && Math.abs(p.c - c) <= 1);
+}
+
+/* ------------------------------------------------------------
+ * 【演出數據接口】（v1.5.1，給 AI 1 的「棋盤拿起／放下」演出）
+ *   ① 放下狀態：enemyOccupancy() 提供敵棋佔位快照——位置整場固定，
+ *      只有被擊殺（killEnemyPiece → alive=false → cleared=true）才离开棋盤陣列。
+ *   ② 拿起狀態：拖曳帶 ⚠️ 光環的機制卡滑過棋盤格時，enemyAuraPreviewAt()
+ *      即時回傳受波及座標與攻擊力變化 { row, col, oldAtk, newAtk }，
+ *      供 AI 1 渲染紅色警告邊框與數字跳變（同 enemyEffectiveAttack 算式，與結算一致）。
+ *   ③ battle.enemyAuraPreview 狀態標記：拿起＝{ cardUid, mech, anchor:{r,c}, affected:[...] }，
+ *      放下／取消＝null（startBattle 也會防禦性清空）。
+ * ------------------------------------------------------------ */
+
+// ① 佔位快照（可含已陣亡的墓碑，cleared=true 代表該格已釋放）
+function enemyOccupancy() {
+  return (battle.enemyPieces || []).map(p => ({
+    id: p.id,
+    row: p.r,
+    col: p.c,
+    icon: p.icon,
+    alive: !!p.alive,
+    cleared: !p.alive,
+    hp: Math.max(0, Math.ceil(p.hp)),
+    maxHp: p.maxHp,
+    atk: p.attack,
+    effectiveAtk: p.alive ? enemyEffectiveAttack(p) : 0,
+  }));
+}
+
+// ② 拿起狀態的拖曳預覽：受波及敵棋座標＋攻擊力變化（無變化＝未受影響）
+function enemyAuraPreviewAt(card, r, c) {
+  const out = [];
+  if (!card || card.type !== "mech" || !ENEMY_AURA_MECHS.includes(card.mech)) return out;
+  if (battle.animating || battle.gameOver || battle.phase === "SETTLING") return out;
+  for (const piece of aliveEnemyPieces()) {
+    const oldAtk = enemyEffectiveAttack(piece);            // 目前盤面（含已放置光環）
+    const newAtk = enemyEffectiveAttack(piece, { card, r, c });   // 假想到這格之後
+    if (newAtk === oldAtk) continue;
+    out.push({ id: piece.id, row: piece.r, col: piece.c, oldAtk, newAtk });
+  }
+  return out;
+}
+
+// ③ 狀態標記：拿起＝寫入 battle.enemyAuraPreview；放下／取消＝清空
+function setEnemyAuraPreviewState(card, r, c) {
+  const affected = enemyAuraPreviewAt(card, r, c);
+  battle.enemyAuraPreview = affected.length
+    ? {
+      cardUid: card.uid != null ? card.uid : null,
+      mech: card.mech,
+      anchor: { r, c },
+      affected,
+    }
+    : null;
+  return affected;
+}
+
+function clearEnemyAuraPreviewState() {
+  battle.enemyAuraPreview = null;
 }
 
 /* ------------------------------------------------------------

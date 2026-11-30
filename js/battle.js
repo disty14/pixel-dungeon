@@ -137,6 +137,7 @@ function startBattle(nodeType) {
   battle.damageShown = 0;
   battle.damageNote = "等待攻擊";
   spawnEnemyPieces(cfg, nodeType);   // v1.5.0 敵方棋子直接站上 5×5 主棋盤上排
+  battle.enemyAuraPreview = null;    // v1.5.1：拿起狀態的拖曳光環預覽標記（開場防禦性清空）
   drawCards(currentHandSize());
   refreshItemHand();   // 物品卡獨立於抽牌：開場就把牌組裡所有物品卡發到手上
   document.getElementById("log").innerHTML = "";

@@ -2791,6 +2791,82 @@ const TEST_CODE = `
     await settleAll();
   }
 
+  /* ===== 21h. 演出數據接口（v1.5.1）：佔位快照＋拖曳預覽回傳＋狀態標記 ===== */
+  {
+    CONFIG.animStepMs = 1; CONFIG.animHitMs = 1;
+    newRun();
+    await settleAll();
+    run.layer = 1;   // 2 顆棋子
+    startBattle("normal");
+    battle.monsterType = "slime";
+    battle.monsterExtraTrait = null;
+    battle.animating = false;
+    battle.phase = "PLANNING";
+    battle.gameOver = false;
+    battle.hand = [];
+    battle.board = newBoard();
+    battle.enemyPieces = [
+      { id: "ep0", owner: "enemy", r: 0, c: 1, attack: 6, hp: 9, maxHp: 9, icon: "slime", alive: true, cleared: false },
+      { id: "ep1", owner: "enemy", r: 0, c: 3, attack: 4, hp: 9, maxHp: 9, icon: "slime", alive: true, cleared: false },
+    ];
+    syncMonsterHpFromPieces();
+    eq("開場清空預覽標記（battle.js startBattle 防禦重置）", battle.enemyAuraPreview, null);
+
+    // ① 放下狀態：佔位快照保留 (row, col)，位置整場固定
+    const occ = enemyOccupancy();
+    eq("佔位快照：2 顆", occ.length, 2);
+    eq("佔位快照：帶座標", occ.map(o => o.row + "," + o.col).join("|"), "0,1|0,3");
+    ok("佔位快照：全部存活且未釋放",
+      occ.every(o => o.alive === true && o.cleared === false));
+    ok("佔位快照：帶攻擊與光環後數值",
+      occ[0].atk === 6 && occ[0].effectiveAtk === 6);
+    renderBattle();
+    eq("放下狀態：重繪後佔位仍保留", enemyAt(0, 1).id, "ep0");
+
+    // ② 拿起狀態：拖曳 ⚠️ 光環機制卡滑過 → 回傳座標＋攻擊力變化
+    const boostP = makeCard({ type: "mech", mech: "boost" });
+    const pv = enemyAuraPreviewAt(boostP, 1, 1);   // (1,1) 只碰到 (0,1)
+    eq("預覽：回傳陣列", Array.isArray(pv), true);
+    eq("預覽：只回傳受波及的 1 顆", pv.length, 1);
+    eq("預覽：座標 row/col", pv[0].row + "," + pv[0].col, "0,1");
+    eq("預覽：舊攻擊力", pv[0].oldAtk, 6);
+    eq("預覽：新攻擊力（增幅 +3）", pv[0].newAtk, 9);
+    ok("預覽：回傳形狀 { row, col, oldAtk, newAtk }",
+      ["row", "col", "oldAtk", "newAtk"].every(k => k in pv[0]));
+    eq("預覽：遠格不波及回空陣列", enemyAuraPreviewAt(boostP, 4, 4).length, 0);
+    eq("預覽：非光環機制卡（生命之泉）回空陣列",
+      enemyAuraPreviewAt(makeCard({ type: "mech", mech: "spring" }), 1, 1).length, 0);
+    battle.animating = true;
+    eq("預覽：結算演出中不起警示", enemyAuraPreviewAt(boostP, 1, 1).length, 0);
+    battle.animating = false;
+
+    // ③ 狀態標記：拿起寫入、放下清空
+    const aff = setEnemyAuraPreviewState(boostP, 1, 1);
+    eq("狀態標記：拿起寫入 affected", aff.length, 1);
+    ok("狀態標記：battle.enemyAuraPreview 帶 mech/anchor/affected",
+      battle.enemyAuraPreview && battle.enemyAuraPreview.mech === "boost" &&
+      battle.enemyAuraPreview.anchor.r === 1 && battle.enemyAuraPreview.affected[0].row === 0);
+    clearEnemyAuraPreviewState();
+    eq("狀態標記：放下清空", battle.enemyAuraPreview, null);
+
+    // ④ 擊殺才釋放佔位：陣亡棋 cleared=true、effectiveAtk 0、enemyAt 回 null
+    applyPieceHits([{ pieceId: "ep0", r: 0, c: 1, dmg: 99, srcR: 1, srcC: 1 }]);
+    const occ2 = enemyOccupancy();
+    const dead = occ2.find(o => o.id === "ep0");
+    ok("釋放：陣亡棋 alive=false／cleared=true",
+      dead.alive === false && dead.cleared === true);
+    eq("釋放：陣亡棋 effectiveAtk 歸零", dead.effectiveAtk, 0);
+    eq("釋放：陣亡棋讓出格子", enemyAt(0, 1), null);
+    ok("釋放：存活棋佔位不受影響（資料仍在 array）",
+      occ2.length === 2 && enemyAt(0, 3).id === "ep1");
+    eq("釋放：陣亡棋不再進拖曳預覽", enemyAuraPreviewAt(boostP, 1, 1).length, 0);
+
+    battle.active = false;
+    battle.gameOver = true;
+    newRun();
+    await settleAll();
+  }
+
   /* ===== 22. 選項：傷害呈現／結算方式 ===== */
   {
     CONFIG.animStepMs = 40; CONFIG.animHitMs = 40;
@@ -4191,8 +4267,10 @@ const TEST_CODE = `
       "CSS 徽章／側欄／日誌鈕樣式齊備"],
     /* ===== v1.3.6 戰鬥畫面排版整修 ===== */
     [css.indexOf(".stage-enemy .monster-trait") < 0 &&
-      /<div class="stage-enemy" id="stage-enemy-box">[\s\S]{0,300}?id="monster-avatar"><\/span>\s*<\/div>/.test(html),
-      "v1.5.0 舞台收成精簡頭像橫幅（3×3 陣型與特性長框皆已移除）"],
+      html.indexOf('id="stage-enemy-box"') < 0 &&
+      html.indexOf('id="monster-avatar"') >= 0 &&
+      /<span class="avatar" id="monster-avatar"><\/span>👹 <span id="monster-name">/.test(html),
+      "v1.5.2 怪物頭像並排進 bv-top 資訊列（舊舞台盒已移除）"],
     [/id="battle-side"[\s\S]{0,400}id="log-btn"/.test(html) && /id="battle-side"[\s\S]{0,900}id="side-trait-card"/.test(html),
       "戰報鈕與特性卡／聖物欄同屬右側垂直面板"],
     [css.indexOf("#log-btn {") >= 0 && /#log-btn \{[\s\S]{0,220}width: 100%/.test(css),
