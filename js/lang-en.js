@@ -34,8 +34,8 @@ const LANG_EN = {
     "戰鬥日誌": "Battle Log",
     "等待攻擊": "Awaiting Attack",
     "確認攻擊": "Confirm Attack",
-    "🎒 道具": "🎒 Items",
-    "道具（每回合限用 1 個，用完消失）": "Items (1 per turn, consumed on use)",
+    "（每回合自動入手，放上棋盤結算一次，用完這回合就沒了）":
+      " (comes to hand every turn; place it on the board to trigger it once)",
     "回到觀戰鏡頭": "Back to spectator view",
     "點手牌，再點棋盤放置；拖曳可換位、拖回手牌區收回":
       "Click a hand card, then a board cell. Drag to move; drag back to hand to return.",
@@ -94,8 +94,8 @@ const LANG_EN = {
       "Hi! I'm Lampy, a little lantern of the dungeon. First, click a blue hand card — its number is its damage.",
     "紅色是機制卡，不會自己打人，但會強化旁邊的數字卡。把「狂暴」放到數字卡旁邊，周圍數字 ×2。":
       "Red cards are Sigils. They don't attack, but they buff nearby dice. Place Berserk next to a dice card: adjacent dice ×2.",
-    "白色是道具卡，不會進手牌，直接躺在下面的道具欄。點「狙擊」，本回合總傷害 ×1.5 且無視減傷；每回合限用 1 個，用完就消失。":
-      "White cards are Items. They skip your hand and sit in the Item Slot. Click Snipe: this turn's total damage ×1.5, ignoring damage reduction. One item per turn — used items vanish.",
+    "白色是物品卡，每回合會自動回到手上，不佔抽牌名額——把它放到棋盤上，按「確認攻擊」時才會生效。點「狙擊」，本回合總傷害 ×1.5 且無視減傷；觸發一次後這一回合就用掉了，下一回合還會再發回手上。":
+      "White cards are Items: they come back to your hand every turn without using your draw. Place one on the board and it triggers on Confirm Attack. Snipe: this turn's total damage ×1.5, ignoring damage reduction. A card triggers once per turn, then it is spent until the next turn.",
     "最後按「確認攻擊」，棋盤上的卡會一起打向怪物。超新星骰要貼著數字卡放——引爆波才掃得到旁邊的卡。":
       "Finally, hit Confirm Attack — every card on the board strikes the monster together. Place a Supernova Die right next to a dice card so the blast wave reaches it.",
     "不錯！怪物還沒倒下。把手上剩下的卡都放上棋盤（超新星骰貼著數字卡），再按一次「確認攻擊」看看連鎖引爆。":
@@ -255,7 +255,7 @@ const LANG_EN = {
       block:     { name: "Block", desc: "Block this turn's monster attack" },
       heal:      { name: "Heal", desc: "Restore 15 AP (+8 per level); at ≤30% AP the heal doubles and grants 10 Shield" },
       pierce:    { name: "Snipe", desc: "This turn's total damage ×1.5 (+0.2 per level), ignoring monster damage reduction" },
-      haste:     { name: "Haste", desc: "Item limit +1 and draw 2 cards this turn; the next item has a 50% chance not to be consumed" },
+      haste:     { name: "Haste", desc: "Every item card resolves twice this turn (e.g. draw 4, double healing)" },
       lifesteal: { name: "Lifesteal", desc: "50% of this turn's damage becomes healing" },
       expose:    { name: "Expose", desc: "Monster attack this turn −50% and it takes +30% damage" },
       reroll:    { name: "Fate Reroll", desc: "Reroll all dice in hand and on the board, then draw 1 card (+1 per level, max 3)" },
@@ -264,7 +264,7 @@ const LANG_EN = {
       absolute_counter: { name: "Absolute Counter", desc: "Fully block this turn's monster attack and reflect it back at the monster" },
       life_drain:       { name: "Life Drain", desc: "Restore 15 AP immediately; 50% of this turn's damage becomes healing (overheal becomes Shield)" },
       orbital_beacon:   { name: "Orbital Beacon", desc: "All dice on the board +8; all Sigils ignore range and judge the whole board this turn" },
-      time_rewind:      { name: "Time Rewind", desc: "Reroll your entire hand and draw to full; unlimited item uses this turn" },
+      time_rewind:      { name: "Time Rewind", desc: "Reroll your entire hand and draw to full; every item card resolves twice this turn" },
       alchemy_compass:  { name: "Alchemy Compass", desc: "Reroll all dice in hand to their maximum, then gain gold equal to the total ×2" },
       midas_touch:      { name: "Midas Touch", desc: "Remove the lowest dice from your hand (or deck if none), gain 40 gold and restore 10 AP" },
     },
@@ -317,6 +317,8 @@ const LANG_EN = {
       green:   { name: "Arcane Pack", desc: "Green Arcane cards (always in stock from Floor 2; limit 1 per shop)",
                  tag: "Includes rare green cards: healing / shield / bonus damage" },
       rainbow: { name: "Miracle Pack", desc: "Full pool: special dice and fusion products included" },
+      item:    { name: "Item Pack", desc: "Open 3 white item cards, keep 1 (limit 1 per shop)",
+                 tag: "Healing / shield / bonus damage / control" },
     },
 
     /* 放置條件提示（共用） */

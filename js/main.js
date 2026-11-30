@@ -55,14 +55,9 @@ loadOptions();
   if (closeBtn) closeBtn.addEventListener("click", () => closeOptions());
 })();
 
-/* ===== 戰鬥雙鏡頭：眼睛回觀戰、點棋盤出牌、道具抽屜、日誌收折 ===== */
+/* ===== 戰鬥鏡頭綁定：點棋盤出牌、道具抽屜、日誌收折 =====
+     v1.5.1 一鏡到底：#eye-btn 已移除（佈陣恆為主棋盤鏡頭，結算自動切觀戰） */
 (function bindBattleViews() {
-  const eye = document.getElementById("eye-btn");
-  if (eye) eye.addEventListener("click", () => setBattleView("stage"));
-  const catcher = document.getElementById("board-catcher");
-  if (catcher) catcher.addEventListener("click", () => setBattleView("play"));
-  const drawer = document.getElementById("item-drawer-btn");
-  if (drawer) drawer.addEventListener("click", () => toggleItemDrawer());
   const postClose = document.getElementById("post-shop-close");
   if (postClose) postClose.addEventListener("click", () => closePostShop());
   // v1.3.5 戰鬥日誌收折：點「📜 戰報」展開／收起

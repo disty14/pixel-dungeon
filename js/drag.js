@@ -22,8 +22,8 @@ function setupPointerDrag(el, src, card, clickAction) {
 }
 
 function clearDragHighlights() {
-  document.querySelectorAll(".drag-over, .preview-ok, .preview-bad, .preview-star")
-    .forEach(el => el.classList.remove("drag-over", "preview-ok", "preview-bad", "preview-star"));
+  document.querySelectorAll(".drag-over, .preview-ok, .preview-bad, .preview-star, .preview-fuse")
+    .forEach(el => el.classList.remove("drag-over", "preview-ok", "preview-bad", "preview-star", "preview-fuse"));
 }
 
 // 拖曳多格卡時的空間預覽：合法＝綠框、非法＝紅虛線，並對會被機制影響的數字卡加星號
@@ -80,6 +80,8 @@ document.addEventListener("pointermove", (e) => {
     try { drag.targetEl.setPointerCapture(e.pointerId); } catch (err) {}
     battle.selectedHandIndex = -1;
     document.body.classList.add("is-dragging");
+    hideFieldFusePreview();   // 點選流程殘留的預覽先收掉，拖到格子上會重新計算
+    hideEnemyAuraPreview();
     const g = document.createElement("div");
     g.className = "drag-ghost";
     g.innerHTML = cardHtml(drag.card);
@@ -89,6 +91,8 @@ document.addEventListener("pointermove", (e) => {
   drag.ghost.style.left = e.clientX + "px";
   drag.ghost.style.top = e.clientY + "px";
   clearDragHighlights();
+  hideFieldFusePreview();   // 離開格子／懸在非格子上：先收，進到格子上方再重算
+  hideEnemyAuraPreview();   // v1.5.1 敵方光環警告預覽：同步收
   const under = document.elementFromPoint(e.clientX, e.clientY);
   drag.overCell = null; drag.overHand = false;
   if (under && under.closest) {
@@ -101,7 +105,12 @@ document.addEventListener("pointermove", (e) => {
         if (boardEl && boardEl.children) {
           const idx = [...boardEl.children].indexOf(cell);
           if (idx >= 0) {
-            previewPlacement(drag.card, Math.floor(idx / CONFIG.gridSize), idx % CONFIG.gridSize);
+            const rr = Math.floor(idx / CONFIG.gridSize), cc = idx % CONFIG.gridSize;
+            previewPlacement(drag.card, rr, cc);
+            // v1.4.5 戰地熔合放置預覽：這格放下去會自動合成 → 游標旁浮出「A＋B→產物」
+            showFieldFusePreview(drag.card, rr, cc, e.clientX, e.clientY);
+            // v1.5.1 敵方光環警告預覽：機制卡光環範圍涵蓋敵方棋子 → 該格紅框脈動＋數值預演
+            showEnemyAuraPreview(drag.card, rr, cc);
           }
         }
       }
@@ -135,6 +144,8 @@ document.addEventListener("pointerup", (e) => {
     if (d.ghost) d.ghost.remove();
     document.body.classList.remove("is-dragging");
     clearDragHighlights();
+    hideFieldFusePreview();   // 放下／取消拖曳：預覽面板跟著收
+    hideEnemyAuraPreview();
   } else if (d.clickAction) {
     d.clickAction();
   }
@@ -145,5 +156,7 @@ document.addEventListener("pointercancel", () => {
   if (drag.ghost) drag.ghost.remove();
   document.body.classList.remove("is-dragging");
   clearDragHighlights();
+  hideFieldFusePreview();
+  hideEnemyAuraPreview();
   drag = null;
 });

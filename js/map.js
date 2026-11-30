@@ -200,7 +200,7 @@ function scheduleFitScale() {
 function updateHud() {
   // v1.3.5 去冗余：頂部 HUD 不再顯示 AP——行動值以戰鬥畫面左緣的直式條為準
   const hpEl = document.getElementById("hud-hp");
-  if (hpEl) hpEl.textContent = `${run.act} / ${run.maxAct}`;
+  if (hpEl) hpEl.textContent = `${run.act}`;
   document.getElementById("hud-gold").textContent = run.gold;
   document.getElementById("hud-deck").textContent = run.deck.length + " 張";
   document.getElementById("hud-layer").textContent =

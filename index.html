@@ -75,6 +75,14 @@
           <span><span class="avatar" id="player-avatar"></span> 玩家</span>
           <span id="player-hp-text"></span>
         </div>
+        <!-- 左側可熔合提示面板（v1.4.6）：與玩家資訊條同一個垂直 flex 容器（gap 10px），
+             所以一定落在白色資訊條「下方」，大字模式也不會往上壓到頭像或行動值數字。
+             滑過／點擊條目會讓棋盤或手牌上對應的材料卡發光（見 CSS #battle-fusion-hints） -->
+        <div id="battle-fusion-hints">
+          <p class="fh-title">🔮 本回合可熔合</p>
+          <div class="fh-list" id="fusion-hint-list"></div>
+          <p class="fh-empty" id="fusion-hint-empty">暫無可用配方</p>
+        </div>
       </div>
       <div class="bv-side bv-monster">
         <div class="label">
@@ -85,6 +93,12 @@
           <div class="hp-bar-ghost" id="monster-hp-ghost"></div>
           <div class="hp-bar" id="monster-hp"></div>
           <div class="hp-text" id="monster-hp-label"></div>
+        </div>
+        <!-- v1.5.1 一鏡到底：即時總傷害數字框從觀戰舞台搬到怪物血條下方（浮動顯示） -->
+        <div class="damage-panel" id="damage-panel">
+          <p class="dmg-label">DAMAGE</p>
+          <p class="dmg-value" id="damage-total">0</p>
+          <p class="dmg-note" id="damage-note">等待攻擊</p>
         </div>
       </div>
     </div>
@@ -100,9 +114,8 @@
       <div class="side-card" id="side-trait-card">
         <p class="side-title">👹 怪物特性</p>
         <div class="side-trait-flex">
-          <!-- 怪物 3×3 陣型縮圖（迷你）：renderMonsterStrip() 繪製，只在這裡出現一次 -->
-          <div id="monster-strip"></div>
-          <!-- 全畫面唯一的怪物特性文字節點：renderMonsterInfo() 寫入 -->
+          <!-- v1.5.1 敵我共用 5×5 棋盤：怪物直接站在主棋盤上，舊的迷你 3×3 縮圖（#monster-strip）已移除；
+               這裡只留全畫面唯一的怪物特性文字節點（renderMonsterInfo() 寫入） -->
           <p class="monster-trait" id="monster-trait"></p>
         </div>
       </div>
@@ -112,41 +125,32 @@
       </div>
     </div>
 
-    <!-- 圖一：聚光燈下的敵人（觀戰／結算鏡頭） -->
+    <!-- 敵方頭像列（v1.5.0 一鏡到底）：舊的 3×3 怪物陣型舞台收成上方一條精簡橫幅，
+         敵方棋子本體直接站在下方 5×5 主棋盤上排；DAMAGE 面板在怪物血條下方（bv-top） -->
     <div class="stage-scene" id="stage-scene">
       <div class="spotlight"></div>
       <div class="spotlight-pool"></div>
       <div class="stage-floor"></div>
-      <div class="stage-enemy">
+      <div class="stage-enemy" id="stage-enemy-box">
         <span class="avatar stage-avatar" id="monster-avatar"></span>
-        <div id="monster-board"></div>
-      </div>
-      <div class="damage-panel" id="damage-panel">
-        <p class="dmg-label">DAMAGE</p>
-        <p class="dmg-value" id="damage-total">0</p>
-        <p class="dmg-note" id="damage-note">等待攻擊</p>
       </div>
     </div>
 
-    <!-- 棋盤：觀戰鏡頭躺在「地上」，出牌鏡頭立起來（切換時播撿起來的動畫） -->
+    <!-- 棋盤（v1.5.0 一鏡到底：恆為正面立起的 5×5 主戰場，敵我共用；偷看層已移除） -->
     <div class="board-stage" id="board-stage">
       <div id="board"></div>
-      <div class="board-catcher" id="board-catcher"></div>
     </div>
 
-    <!-- 圖二：出牌鏡頭（手牌 + 眼睛 + 確認攻擊 + 道具抽屜） -->
+    <!-- 圖二：出牌列（v1.5.1 一鏡到底：眼睛切換鈕已移除，佈陣恆為主棋盤鏡頭） -->
     <div class="play-tray" id="play-tray">
       <p class="hint play-hint">點手牌，再點棋盤放置；拖曳可換位、拖回手牌區收回</p>
       <div class="play-main">
         <div id="hand">
-          <!-- 手牌分兩行：上行＝藍色數字卡、下行＝紅色機制卡＋詛咒卡 -->
+          <!-- 手牌分兩行：上行＝藍色數字卡、下行＝紅色機制卡＋白色物品卡＋詛咒卡 -->
           <div class="hand-row hand-blue" id="hand-blue"></div>
           <div class="hand-row hand-red" id="hand-red"></div>
         </div>        <div class="play-side">
-          <button id="eye-btn" title="回到觀戰鏡頭">👁</button>
           <button id="confirm-btn">確認攻擊</button>
-          <button id="item-drawer-btn" title="道具（每回合限用 1 個，用完消失）">🎒 道具</button>
-          <div id="items" class="item-drawer hidden"></div>
         </div>
       </div>
     </div>
@@ -185,12 +189,12 @@
 <!-- ===== 休息 ===== -->
 <div class="screen" id="screen-rest">
   <h2>休息點</h2>
-  <p class="rest-ap" id="rest-ap">行動點：<span class="val">2</span> / 2</p>
+  <p class="rest-ap" id="rest-ap">🔥 營火燒得正旺：本次休息只能擇一行動</p>
   <p class="hint">每個行動消耗 1 行動點；用完或按「出發」離開</p>
   <div class="rest-choices">
-    <button id="rest-upgrade-btn" data-desc="從牌組挑一張卡升級（數字卡上下限提升，機制卡效果變強）／1 行動點">⬆️ 升級一張卡</button>
-    <button id="rest-remove-btn" data-desc="從牌組永久刪除一張卡（牌組至少保留 4 張）／1 行動點">🗑️ 刪除一張卡</button>
-    <button id="rest-merge-btn" data-desc="把兩張卡熔合：同卡升 ★+1；同類型不同卡依配方合成進階卡（無配方時取較強的一張升 ★1）；跨類型奇蹟配方需金幣或行動值／1 行動點">🔗 熔合兩張卡</button>
+    <button id="rest-heal-btn" data-desc="休整：回復 40% 最大行動值；若行動值已滿，改為最大行動值 +5">🔥 休整（回復行動值）</button>
+    <button id="rest-forge-btn" data-desc="鍛造：從牌組挑一張卡直接 ★+1 升星">⬆️ 鍛造（★+1 一張卡）</button>
+    <button id="rest-purify-btn" data-desc="淨化：永久移除一張卡並獲得 10 金幣（牌組至少保留 4 張）">✨ 淨化（刪 1 張＋10 金幣）</button>
   </div>
   <button id="rest-depart-btn">🚶 出發（結束休息）</button>
 </div>
@@ -270,8 +274,10 @@
 <script src="js/lang-en.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/cards.js"></script>
+<script src="js/enemy-board.js"></script>
 <script src="js/map.js"></script>
 <script src="js/battle.js"></script>
+<script src="js/enemy-board.js"></script>
 <script src="js/drag.js"></script>
 <script src="js/fx.js"></script>
 <script src="js/battle-ui.js"></script>

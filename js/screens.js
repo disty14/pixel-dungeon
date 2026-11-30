@@ -172,7 +172,6 @@ function renderShopItems() {
     const btn = document.createElement("button");
     btn.textContent = "購買";
     btn.disabled = run.gold < item.price ||
-      (item.kind === "heal" && run.act >= run.maxAct) ||
       (SERVICE_MODES[item.kind] && !serviceAvailable(item.kind));
     btn.addEventListener("click", () => {
       showConfirm(`確定購買「${shopItemLabel(item)}」（🪙 ${item.price}）？`, () => buyShopItem(i, btn), "確定購買");
@@ -215,7 +214,7 @@ function renderShopItems() {
 function buyShopItem(i, btn) {
   const item = shopStock[i];
   if (!item || run.gold < item.price) return;
-  if (item.kind === "heal" && run.act >= run.maxAct) return;
+  // v1.4.6：行動值無上限 → 治療類商品不再因「滿血」被擋
 
   if (SERVICE_MODES[item.kind]) {
     // 服務類：可用性再擋一次，先扣錢，選完卡才算完成；取消會退款
@@ -232,7 +231,7 @@ function buyShopItem(i, btn) {
     run.deck.push(makeCard({ ...item.tpl }));
     log(`🛒 購買了 ${cardName(run.deck[run.deck.length - 1])}`);
   } else {
-    run.act = Math.min(run.maxAct, run.act + item.amount);
+    run.act += item.amount;   // v1.4.6：行動值無上限，治療商品不再封頂
   }
   shopStock.splice(i, 1);
   updateHud();
@@ -246,51 +245,71 @@ function openShopRefresh() {
 }
 
 /* ============================================================
- * 【休息點】
- * ============================================================ */
-/* ============================================================
- * 【休息點】行動點制：每個行動消耗 1 點，用完或按「出發」離開
+ * 【休息點】營火三選一（v1.4.12）：戰地熔合已全盤同步化，不再需要手動
+ *   熔合服務——每次造訪只能擇一執行：① 休整（回復 40% 最大行動值，
+ *   滿血改最大行動值 +5）② 鍛造（任一張卡 ★+1）③ 淨化（刪 1 張＋10 金幣）。
  * ============================================================ */
 function openRest() {
   run.restVisits = (run.restVisits || 0) + 1;
-  // 第三次造訪休息點起，行動點 +1（獎勵玩家持續推進）
-  run.restActionsLeft = run.restVisits >= 3
-    ? CONFIG.restActionPoints + 1
-    : CONFIG.restActionPoints;
-  run.restUsed = { upgrade: false, remove: false, merge: false };
+  run.restUsed = { heal: false, forge: false, purify: false };
   sfx.play("inn");     // 休息點客棧音
   renderRest();
 }
 
-// 依剩餘行動點重繪休息點（從牌組畫面返回時也走這裡，不重置行動點）
 function renderRest() {
+  const used = run.restUsed || {};
+  const anyUsed = !!(used.heal || used.forge || used.purify);
   const apEl = document.getElementById("rest-ap");
-  if (apEl) apEl.innerHTML = `行動點：<span class="val">${run.restActionsLeft}</span> / ${CONFIG.restActionPoints}`;
+  if (apEl) apEl.innerHTML = anyUsed
+    ? "營火已熄：本次已擇一執行，按「出發」繼續旅程"
+    : "🔥 營火燒得正旺：本次休息只能擇一行動";
 
-  const canAct = run.restActionsLeft > 0;
-  const upBtn = document.getElementById("rest-upgrade-btn");
-  upBtn.disabled = !canAct || run.restUsed.upgrade;
-  upBtn.onclick = () => spendRestAction("upgrade");
-
-  const rmBtn = document.getElementById("rest-remove-btn");
-  rmBtn.disabled = !canAct || run.restUsed.remove || run.deck.length <= CONFIG.minDeckSize;
-  rmBtn.onclick = () => spendRestAction("remove");
-
-  const mgBtn = document.getElementById("rest-merge-btn");
-  mgBtn.disabled = !canAct || run.restUsed.merge || run.deck.length < 2;
-  mgBtn.onclick = () => spendRestAction("merge");
-
+  const healBtn = document.getElementById("rest-heal-btn");
+  if (healBtn) {
+    healBtn.disabled = anyUsed;
+    healBtn.onclick = () => restChoose("heal");
+  }
+  const forgeBtn = document.getElementById("rest-forge-btn");
+  if (forgeBtn) {
+    forgeBtn.disabled = anyUsed;
+    forgeBtn.onclick = () => restChoose("forge");
+  }
+  const purifyBtn = document.getElementById("rest-purify-btn");
+  if (purifyBtn) {
+    purifyBtn.disabled = anyUsed || run.deck.length <= CONFIG.minDeckSize;
+    purifyBtn.onclick = () => restChoose("purify");
+  }
   const dpBtn = document.getElementById("rest-depart-btn");
-  dpBtn.onclick = () => finishNode();
+  if (dpBtn) dpBtn.onclick = () => finishNode();
   activateScreen("rest");   // 同步切換（本來就在休息點，不重播轉場）
 }
 
-// 消耗 1 行動點執行休息行動；升級／刪牌／熔合完成後回到休息點
-function spendRestAction(kind) {
-  if (run.restActionsLeft <= 0) return;
-  if (kind === "upgrade") openDeckScreen("rest");
-  else if (kind === "remove") openDeckScreen("rest-remove");
-  else if (kind === "merge") openDeckScreen("rest-merge");
+// 營火擇一：已選過（防連點）或條件不符直接擋下；鍛造／淨化借既有選卡流程
+function restChoose(kind) {
+  const used = run.restUsed || (run.restUsed = {});
+  if (used.heal || used.forge || used.purify) return;
+  if (kind === "purify" && run.deck.length <= CONFIG.minDeckSize) return;
+  if (kind === "heal") {
+    const base = run.maxAct || CONFIG.playerMaxAct || 50;
+    if (run.act >= base) {
+      run.maxAct = base + 5;   // 滿血：最大行動值 +5
+      log(`🔥 營火休整：行動值已滿，最大行動值 +5（${base} → ${run.maxAct}）`);
+    } else {
+      const gain = Math.max(1, Math.round(base * 0.4));
+      run.act += gain;
+      flashHpGreen();
+      log(`🔥 營火休整：回復 ${gain} 行動值（目前 ${run.act}）`);
+    }
+    updateHud();
+    used.heal = true;
+    renderRest();
+  } else if (kind === "forge") {
+    used.forge = true;
+    openDeckScreen("rest");        // 既有升星選卡流程（免費 ★+1）
+  } else if (kind === "purify") {
+    used.purify = true;
+    openDeckScreen("rest-remove"); // 既有刪牌選卡流程（完成時 +10 金幣）
+  }
 }
 
 /* ===== 地圖特殊節點 ===== */
@@ -299,15 +318,16 @@ function openForgeNode() {
   openDeckScreen("forge");
 }
 
-// 聖泉：回復 40% 最大行動值
+// 聖泉：回復「血條參考值 40%」的行動值（v1.4.6 行動值無上限，固定補量）
 function openShrineNode() {
   const before = run.act;
-  run.act = Math.min(run.maxAct, run.act + Math.max(1, Math.round(run.maxAct * 0.4)));
+  const gain = Math.max(1, Math.round((CONFIG.playerMaxAct || 50) * 0.4));
+  run.act += gain;
   const healed = run.act - before;
   flashHpGreen();
   updateHud();
-  log(`⛲ 聖泉：回復 ${healed} 行動值（${run.act}/${run.maxAct}）`);
-  showConfirm(`⛲ 聖泉洗去傷痛：回復 ${healed} 行動值（目前 ${run.act} / ${run.maxAct}）`,
+  log(`⛲ 聖泉：回復 ${healed} 行動值（目前 ${run.act}）`);
+  showConfirm(`⛲ 聖泉洗去傷痛：回復 ${healed} 行動值（目前 ${run.act}）`,
     () => finishNode(), "繼續旅程");
 }
 
@@ -430,7 +450,7 @@ function deckCardClick(i) {
 }
 
 // 完成牌組動作後的去向：shop-* → 扣商品回商店；cycle → 下一輪；
-// rest* → 扣 1 行動點回休息點（行動點用完則結束節點）
+// rest* → 回營火（v1.4.12：營火三選一，完成即封鎖其餘選項；淨化 +10 金幣）
 function finishDeckAction(mode) {
   deckPickIndex = -1;
   deckBusy = false;
@@ -441,8 +461,12 @@ function finishDeckAction(mode) {
   } else if (mode === "cycle") {
     nextCycle();    // 無盡模式：輪次成長完成，開下一輪
   } else if (typeof mode === "string" && mode.indexOf("rest") === 0) {
-    if (run.restActionsLeft > 0) run.restActionsLeft--;
-    renderRest();   // 回休息點（AP 已扣；用完時所有行動按鈕自動禁用）
+    if (mode === "rest-remove") {   // 淨化完成：刪 1 張＋10 金幣
+      run.gold += 10;
+      log("✨ 營火淨化：獲得 10 金幣");
+    }
+    updateHud();
+    renderRest();   // 回營火（已擇一 → 其餘選項自動封鎖）
   } else {
     finishNode();   // rest / reward 完成後結束節點
   }
@@ -777,7 +801,6 @@ function endRun() {
 // 只初始化 run 資料（不切畫面）：主畫面載入時先備妥牌組與地圖
 function initRunState() {
   run.act = CONFIG.playerMaxAct;
-  run.maxAct = CONFIG.playerMaxAct;
   run.slain = 0;   // 打倒的怪物數：戰後行動值恢復量隨此成長
   run.passives = { hand: 0, recover: 0, shield: 0 };   // 商店永久被動（新局重置）
   run.relics = [];   // 局內聖物（Run Relics，新局重置；精英／BOSS 掉落）
@@ -851,6 +874,11 @@ const POST_PACKS = [
     tag: "含回復／護盾／追加傷稀有綠卡",
     price: 25 },
   { kind: "rainbow", icon: "✨", name: "奇蹟卡包", desc: "全卡池：含特殊骰與融合產物", price: 60 },
+  // v1.4.6：物品（白色）卡包——開 3 張挑 1；物品卡跟其他卡一起洗進牌堆、抽到手裡
+  { kind: "item",    icon: "🎒", name: "物品卡包",
+    desc: "開 3 張白色物品卡挑 1 張（每店限購 1）",
+    tag: "回復／護盾／增傷／控制",
+    price: 30 },
 ];
 
 // 本店貨架狀態：每次開店重新上架（打破「永遠買得到」的憋錢預期）
@@ -870,6 +898,8 @@ function postShopPool(kind) {
     ];
   }
   if (kind === "red") return CARD_POOL.filter(t => t.type === "mech" && !GREEN_MECHS.includes(t.mech));
+  // 道具包：白色物品卡（融合產物的超級道具不列入，留給熔合／奇蹟包）
+  if (kind === "item") return CARD_POOL.filter(t => t.type === "func");
   if (kind === "green") return GREEN_MECHS.map(m => ({ type: "mech", mech: m }));
   // 奇蹟包：全池＋綠色特殊卡＋融合產物
   return [
@@ -928,14 +958,19 @@ function buyPostPack(p) {
     if (res) res.textContent = "機關卡包每店限購 1 包，下間店再進貨";
     return;
   }
+  if (p.kind === "item" && postShopBought.has("item")) {
+    const res = document.getElementById("post-shop-result");
+    if (res) res.textContent = "物品卡包每店限購 1 包，下間店再補貨";
+    return;
+  }
   if (run.gold < p.price) {
     const res = document.getElementById("post-shop-result");
     if (res) res.textContent = `金幣不夠（需要 ${p.price}，持有 ${run.gold}）`;
     return;
   }
-  // 機關包三選一：先看貨再結帳（點卡才扣款，關店不虧錢）
-  if (p.kind === "red") {
-    showPostPackChoice(p, shuffle(postShopPool("red")).slice(0, 3));
+  // 機關包／道具包三選一：先看貨再結帳（點卡才扣款，關店不虧錢）
+  if (p.kind === "red" || p.kind === "item") {
+    showPostPackChoice(p, shuffle(postShopPool(p.kind)).slice(0, 3));
     return;
   }
   run.gold -= p.price;
@@ -961,7 +996,8 @@ function buyPostPack(p) {
   showCardPopup(card, "獲得卡牌", null, "收下");   // 全屏彈窗展示開到的卡
 }
 
-// 機關包三選一：開 3 張紅卡讓玩家挑 1（點卡結帳，跳過不扣款）
+// 三選一卡包：開 3 張讓玩家挑 1（點卡結帳，跳過不扣款）
+//   v1.4.6：機關包（red）與道具包（item）共用這條流程，卡包種類一律用 pack.kind
 function showPostPackChoice(pack, picks) {
   clearPostPackChoice();
   const row = document.getElementById("post-packs");
@@ -987,9 +1023,9 @@ function showPostPackChoice(pack, picks) {
         return;
       }
       run.gold -= pack.price;
-      postShopBought.add("red");
-      // 每店限購 1：結帳後下架，不能反覆開包刷紅卡
-      postShopStock = postShopStock.filter(q => q.kind !== "red");
+      postShopBought.add(pack.kind);
+      // 每店限購 1：結帳後下架，不能反覆開包刷同一種卡
+      postShopStock = postShopStock.filter(q => q.kind !== pack.kind);
       const got = makeCard({ ...tpl });
       run.deck.push(got);
       updateHud();
@@ -1047,7 +1083,7 @@ function showCycleClear() {
   battle.active = false;
   document.getElementById("cycle-title").textContent = `🏅 第 ${run.cycle} 輪完成！`;
   document.getElementById("cycle-detail").textContent =
-    `行動值 ${run.act} / ${run.maxAct} ／ 金幣 ${run.gold} ／ 牌組 ${run.deck.length} 張` +
+    `行動值 ${run.act} ／ 金幣 ${run.gold} ／ 牌組 ${run.deck.length} 張` +
     ` ／ 下一輪怪物血量：小怪 ×1.5~3／Boss ×1.6（溫和指數）、攻擊力 +0.8 倍／輪、骰子 +${CONFIG.endlessDiceGrowth}` +
     (run.cycle >= 2 ? ` ／ 第 ${run.cycle + 1} 輪起怪物帶雙特性` : "");
   showScreen("cycle");
@@ -1055,9 +1091,8 @@ function showCycleClear() {
 
 function applyCycleGrowth(choice) {
   if (choice === "hp") {
-    run.maxAct += 10;
-    run.act = run.maxAct;
-    log("💗 永久成長：最大行動值 +10（並回滿）");
+    run.act += 15;   // v1.4.6：行動值無上限 → 「體質強化」改為直接補行動值
+    log("💗 永久成長：行動值 +15");
     nextCycle();
   } else if (choice === "upgrade") {
     openDeckScreen("cycle");

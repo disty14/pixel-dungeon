@@ -47,7 +47,7 @@ function cardDesc(card) {
     return `${m.name}${lv}：${m.desc}${shape}${req}`;
   }
   const f = FUNC_CARDS[card.func];
-  return `${f.name}${lv}：${f.desc}（一次性道具，每回合限用 1 個，用完消失）`;
+  return `${f.name}${lv}：${f.desc}（每回合自動入手，放上棋盤結算一次，用完這回合就沒了）`;
 }
 
 // 升級一張卡：特殊骰依各自的成長值，其餘數字卡 +2/+2

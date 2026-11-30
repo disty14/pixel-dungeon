@@ -5,18 +5,21 @@
  * 【設定區】
  * ============================================================ */
 const CONFIG = {
-  gridSize: 4,            // 玩家棋盤 4x4
+  gridSize: 5,            // 玩家棋盤 5x5（25 格，v1.5.0 擴充）
   handSize: 6,            // 每回合抽 6 張手牌
-  playerMaxAct: 50,       // 玩家行動值上限（怪物攻擊扣這個；歸零後打不死怪物就失敗）
+  playerMaxAct: 50,       // 行動值「血條參考刻度」：開局行動值＝此值，也是體力條滿格代表值（行動值本身無上限）
   actRecoverBase: 10,      // 戰鬥勝利後恢復的行動值基礎量
   actRecoverPerSlain: 2,   // 每打倒一隻怪物，之後每場戰後恢復量 +2（隨擊殺數成長）
-  actRecoverCapRatio: 0.30, // 戰後恢復軟上限：最大行動值的 30%（聖泉／休息的價值不被通膨吃掉）
+  // v1.4.6：行動值無上限 → 戰後恢復不再封頂（原 actRecoverCapRatio 已移除）
+  desperActLow: 15,        // 不屈共鳴：行動值 ≤ 15 → 全體 ×1.5
+  desperActCritical: 8,    // 不屈共鳴：行動值 ≤ 8  → 全體 ×2
   // 商店金幣回收站：後期錢多時的消耗出口
   shopRefreshBase: 15,     // 「重新進貨」首次價格（本店每次 +10 遞增，無上限）
   shopRefreshStep: 10,
   starUpgradePrice: 70,    // 「★+2 直升」服務：挑一張卡直接升 2 級（可重複買，不限次數）
   shopPassiveStep: 25,      // 永久被動每次回購的漲價幅度
-  monsterGridSize: 3,     // 怪物棋盤 3x3
+  // v1.5.0 敵方棋子（enemy-board.js）：棋子數＝min(5, 1+層數)（BOSS 恆 5），
+  //   站位模板集中在列 0～1，列 2～4 恆淨空保證 2×2 空間（防卡死多格卡與熔合）
   mapLayout: [3, 3, 4, 3, 1],   // 每層節點數（最後一層為 Boss）
   animStepMs: 650,        // 結算動畫每步間隔
   animHitMs: 800,         // 傷害數字停留時間
@@ -321,7 +324,7 @@ const FUNC_CARDS = {
   block:     { icon: "block", name: "格擋", desc: "抵擋本回合怪物攻擊" },
   heal:      { icon: "heal", name: "治療", desc: "回復 15 行動值（每級 +8）；行動值 ≤30% 時回復翻倍並獲得 10 護盾" },
   pierce:    { icon: "pierce", name: "狙擊", desc: "本回合總傷害 ×1.5（每級 +0.2），且無視怪物減傷" },
-  haste:     { icon: "haste", name: "疾風", desc: "本回合道具上限 +1、抽 2 張牌；下一個道具 50% 不消耗" },
+  haste:     { icon: "haste", name: "疾風", desc: "本回合所有物品卡效果結算兩次（例如抽 4 張、回復翻倍）" },
   lifesteal: { icon: "lifesteal", name: "吸血", desc: "本回合傷害的 50% 轉為回復" },
   expose:    { icon: "expose", name: "破防", desc: "怪物本回合攻擊 -50%，且受到傷害 +30%" },
   reroll:    { icon: "reroll", name: "命運重擲", desc: "重擲手牌與棋盤上所有數字卡，並抽 1 張牌（每級多抽 1，上限 3）" },
@@ -343,7 +346,7 @@ const FUNC_CARDS = {
   },
   time_rewind: {
     icon: "reroll", name: "時間回溯",
-    desc: "重抽全部手牌並抽滿，且本回合道具使用次數無上限",
+    desc: "重抽全部手牌並抽滿，且本回合所有物品卡效果結算兩次",
   },
   alchemy_compass: {
     icon: "alchemy", name: "煉金羅盤",

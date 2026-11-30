@@ -31,11 +31,11 @@
 
 - `#monster-trait`：**唯一**的特性文字節點，由 `renderMonsterInfo()` 寫入 `MONSTER_TYPES[type].desc`
   （雙特性時以「／」串接）。舞台紫框底部那條長框與舊 `#side-trait-body` 都已移除。
-- `#monster-strip`：由 `renderMonsterStrip()` 寫入三塊——
-  `.ms-ava`（頭像）、`.ms-board`／`.mmini`（3×3 陣型）、`.ms-name`（怪物名）。
-  **不再輸出特性文字**（舊 `.ms-info`、`.ms-trait` 已刪）；兩個鏡頭都顯示（不再只限 `view-play`）。
-- 已刪除的節點／樣式：`#side-trait-body`、`.side-trait-row`、舞台內的 `.stage-enemy .monster-trait`
-  （該規則在 CSS 裡原本有兩份，兩份都移除了）。
+- v1.5.1 敵我共用 5×5 棋盤：**`#monster-strip`（迷你 3×3 縮圖）與 `renderMonsterStrip()` 已整組刪除**——
+  怪物直接以敵方棋子（`owner: "enemy"`）站上主棋盤，渲染掛鉤見 `ENEMY_BOARD_UI_HOOKS.md`；
+  特性卡內部只剩 `#monster-trait` 一個文字節點。
+- 已刪除的節點／樣式：`#side-trait-body`、`.side-trait-row`、`#monster-strip`、`.ms-*`、`.mmini`、
+  舞台內的 `.stage-enemy .monster-trait`（該規則在 CSS 裡原本有兩份，兩份都移除了）。
 
 ## 三、手牌區
 
@@ -55,7 +55,8 @@
 | `h1` | `margin: 0 0 4px` | 原 `2px 0 8px`，頂部標題列收緊 |
 | `#hud` | `margin-bottom: 6px` | 原 8px |
 | `.view-play .board-stage` | `top: 112px` | 原 132px；縮圖條移入側欄後棋盤上移 |
-| `.play-tray` | `bottom: 16px` | 手牌區與「🎒 道具」按鈕離畫布底邊 16px |
+| `.play-tray` | `bottom: 16px` | 手牌區離畫布底邊 16px（v1.4.6 起右側已無 🎒 道具鈕） |
+| `#battle-fusion-hints` | `margin-left: 28px`（靜態排版，跟著 `.bv-player` 的 flex column ＋ `gap:10px` 排在資訊條下方） | 不再用絕對座標；大字模式資訊條長高時面板自動往下推。左緣 34 避開行動值條與 `50` 標籤、右界 306 不壓棋盤（356 起） |
 | `.damage-panel` | `left: 10px`（原 `right: 10px`） | 原本會壓進右側面板（x 746–994）；改掛怪物左側仍貼著怪物 |
 
 底部安全邊距換算：`fitScale()` 以 `min((innerWidth-16)/appW, (innerHeight-16)/appH, 1.6×字級)` 等比縮放，
@@ -143,7 +144,7 @@
 
 ### `.is-resolving`（可看不可動）
 - `battle-flow.js` 的 `setResolving(on)` 在 `battle.animating = true` 同步開啟、`releaseSettlementLock()` 解除；`battle.js startBattle()` 防禦性關閉。
-- CSS：`#battle-view.is-resolving { pointer-events: none; }`；例外 `#board-catcher`、`#eye-btn` 維持 `pointer-events: auto`（結算中仍可切鏡頭偷看，但不會動到盤面資料）；`.board-stage` 加 `opacity: .8` 微暗提示。
+- CSS：`#battle-view.is-resolving { pointer-events: none; }`；例外 `#board-catcher` 維持 `pointer-events: auto`（結算中仍可切鏡頭偷看，但不會動到盤面資料）；`.board-stage` 加 `opacity: .8` 微暗提示。（v1.5.1：`#eye-btn` 已隨一鏡到底移除）
 - 結算期間不得再掛新的互動入口到 `#battle-view` 底下；若未來新增結算中可用的按鈕，比照 `#eye-btn` 加例外選擇器。
 
 ### 棋盤渲染：全量與局部雙路徑
@@ -155,7 +156,136 @@
 ### 特效清場 `fx.js clearBattleFx()`
 - 移除暫態節點：`energy-orb / blood-orb / orb-num / float-num / hit-spark / death-px / drag-ghost / fx-wave / fx-beam-v / fx-beam-h / fx-impact / fx-flash / fx-lightning / fx-merge-ring / confetti / fx-px-wipe / fx-px-sq / round-banner`（宿主：`body`、`#battle-view`、`#board`、`#monster-avatar`、`#player-avatar`）。
 - `#chain-counter` 為常駐節點只收折不刪除；頭像的 `hit-react`／`num-affected`、`#battle-view.hitstop` 一併摘除。
+- v1.4.8 戰地熔合產物落點標記：`.cell.fuse-land`（金框脈動，多格產物每個佔格都掛）＋錨點格內的 `.fuse-land-tag`「新」徽章——由 `playOneFieldMergeFx()` 加上，**整段結算期間持續顯示**，`clearBattleFx()` 負責收掉（class 摘除＋徽章節點刪除）。
 - 呼叫時機：`releaseSettlementLock()`（回合結束）、`battleVictory()`、`endRun()`、以及 `setBattleView("play")` 且 `!battle.animating`（結算中偷看不誤殺飛行中的光球）。
 
 ### 對應測試
 `test/run-tests.js` 21e 區塊：鎖 class 開關、遠格哨兵 DOM 在熔合後存活（同一節點＋`data-qa` 保留）、產物格重建為綠色機制卡、16 格恆定；靜態檢查覆蓋 CSS 三條鎖規則、`setResolving` 掛點、`clearBattleFx` 存在、`tryFieldMerge` 不再含全量 `renderBattle()` 呼叫。
+
+## 十一、物品卡進手牌／棋盤（v1.4.6，物品欄移除）
+
+### 移除的 DOM 與其替代
+| 舊 | 新 |
+|---|---|
+| `#item-drawer-btn`（🎒 道具鈕） | 無（HTML／CSS／`main.js` 監聽器全部刪除） |
+| `#items`（道具抽屜與空狀態 `.items-empty`） | 無；物品卡直接抽到手牌紅排 |
+| `.card.item.used-out` | 無「用完」樣式——物品卡結算後直接從場上／牌組消失，不需要灰掉狀態 |
+
+- 手牌：白色物品卡（`card.type === "func"`）與機制卡、詛咒卡同住 `#hand-red`，渲染走 `battle-ui.js renderBattle()` 的 `func` 分支（`.card.func`），因此 `fitHandRow()` 的等比縮放／無捲軸規則自動套用，不需另寫。
+- 棋盤：物品卡是 1×1，`placeCardAt()`／`buildBoardCell()` 不需要特例；能相鄰融合（func+func、mech+func 配方）。
+
+### 結算順序（`battle-flow.js`）
+1. `tryFieldMerge()`（戰地熔合）
+2. `applyBoardItems("pre")`：`ITEM_PRE_FUNCS` = pierce / expose / haste / reroll / warp / orbital_beacon / alchemy / alchemy_compass / midas_touch / time_rewind
+3. `calculateDamage()` → 不屈共鳴 → `applyBoardItems("post")`（heal / life_drain / block / absolute_counter / lifesteal）→ `relicsOnDamagePhase`
+4. 回合結束：棋盤卡（去重）進棄牌堆；**物品卡不進棄牌堆**——`applyBoardItems` 觸發當下標 `consumed`（只代表「這一回合用完了」），下一回合由 `refreshItemHand()` 重新發回手上；牌組裡的定義不會被移除（只有被戰地熔合當材料才會永久消失）
+5. 戰地熔合（v1.4.6 起）：**盤面上每一組相鄰配方都會合成**，產物若又能跟鄰卡熔合會繼續合到盤面沒有配方為止（上限 16 次防呆）；`battle.pendingMergeFx` 可能是單筆物件或多筆陣列，`playFieldMergeFx()` 會逐組播演出
+
+### 給前端（AI 1／AI 3）的串接點
+- `boardItemCards()`：回傳棋盤上不重複的 `func` 卡（依物件 identity）。
+- `boardItemPierceMult()`：棋盤上最高狙擊倍率（1.5 + 0.2×★）；`boardItemHas(func)`：棋盤上是否已擺該物品卡。
+- `previewDamage()`（`battle-ui.js`）已改用它倆，所以物品卡「還沒按確認攻擊」時，DAMAGE 預估就會反映 ×1.5／+30% 易傷，與實際結算同值。
+- 浮動徽章：`floatBoardBadge(item.anchor.r, item.anchor.c, text, kind)`，文字例：`×1.5`、`🔻+30%`、`💊+15`、`🌬️×2`。
+- `battle.roundItemDouble`（疾風）：本回合所有物品卡的數值效果結算兩次；`applyBoardItems("pre")` 進場時先掃到疾風就點亮旗標，所以同一波的其他物品卡與疾風自己（抽 4 張）都吃到雙倍。`startBattle()` 與回合結束都會歸 `false`。
+- 物品卡每回合都拿得到（獨立於抽牌）：`refreshItemHand()`（`js/battle.js`）在 `startBattle()` 與每回合轉場時，把 `run.deck` 裡所有 `type === "func"` 的卡複製一份塞進手牌（uid 沿用牌組定義，方便熔合時比對）；`drawPile` 只放非 func 卡，所以物品卡不吃 6 張抽牌名額。`applyBoardItems()` 觸發當下設 `item.consumed = true`（只代表這回合用掉），回合結束清盤時 func 卡不進棄牌堆；下一回合重新發回。UI 不需要「已用完」樣式。
+
+### 對應測試
+`test/run-tests.js` 4d（棋盤物品卡各效果）、21b（狙擊／破防／疾風／治療）、21b2（物品卡入手牌與棋盤、行動值無上限、護盾跨戰鬥、不屈共鳴固定門檻 15／8）、21b3（物品卡每回合重新入手＋戰地熔合全盤實現）、19 教學（物品卡放棋盤步驟）。
+
+## 十二、左側可用融合提示面板（v1.4.7 全面配對，AI 2）
+
+容器不變：`#battle-fusion-hints` ＋ `.fh-list#fusion-hint-list` ＋ `#fusion-hint-empty`（index.html 已就位）。
+本節只更新**掃描語意**，給 AI 1／AI 3 串接時參考：
+
+- 掃描池＝`battle.hand` ＋ 棋盤去重卡（`fusionHintEntries()`，battle-ui.js）。物品卡 v1.4.6 起住手牌／棋盤，跨界配方材料自動在池內，**不需要**另掃道具欄。
+- 條目結構：`{ a, aRef, b, bRef, product, cost, affordable, auto }`；`aRef/bRef`＝`{src:"hand",index}` 或 `{src:"board",r,c}`（多格卡用錨點格），滑過發光聯動沿用 `highlightFuseHint()`。
+- `auto`＝兩張材料都已在棋盤且佔格十字相鄰（用佔格兩兩比對，多格卡身體格相鄰也算）→ 確認攻擊時一定熔合，列最前面（stable sort）。
+- 順序敏感配方（正反序產物不同，如 雙子＋鏡像 vs 鏡像＋雙子）**兩種順序各列一條**；同名卡 ★+1 升級照列；通用同類升星（`kind === "generic"`）不入列。
+- 以「產物＋兩張材料名」簽章去重（`seen` Set）——三張同名卡只提示一組。
+- 奇蹟代價**付不起也列**：`affordable: false` → `.fh-row.unaffordable`（CSS opacity .55）＋ `.fh-lack` 附註（`fuseHintLackText()`：金幣不足／行動值不足／金幣／行動值不足）。
+- 刷新時機：`renderBattle()` 尾端（放牌／收牌／換位／抽牌後的既有路徑全覆蓋）、`setBattleView("play")`、以及 `tryFieldMerge()` 結尾（只動 `#fusion-hint-list`，不碰 `#board`，不違反熔合途中禁全量 renderBattle 契約）。
+- 結算中（`battle.phase === "SETTLING"`）或 `gameOver` → 條目清空＋灰色「暫無可用配方」；觀戰鏡頭整面板由 CSS `.view-stage #battle-fusion-hints { display: none }` 收起。
+
+
+## 十二、左側可熔合提示面板（v1.4.6／v1.4.7／v1.4.8 定位修正，AI 1）
+
+### 容器與位置（v1.4.8 起改用垂直 flex 排版，不再絕對定位）
+| 節點 | 說明 |
+|---|---|
+| `.bv-player` | 玩家資訊欄＝`display:flex; flex-direction:column; gap:10px`。白色資訊條（`.label`）與 `#battle-fusion-hints` 是同一個 flex 容器的兩個子項，面板**一定排在資訊條下方**（間距 10px）；資訊條在大字模式長高時整塊往下推，不會反向壓到頭像或行動值數字。 |
+| `#battle-fusion-hints` | 面板本體：`position:static`、`margin-left:28px`（＝白色資訊條左緣）、寬度由父層撐開（300 − 28 ＝ 272）、`max-height:340px`。左緣 34 > 行動值數字右界（約 24），完全避開 22px 行動值長條與 `50` 標籤；右界 306 < 中央棋盤左緣 356。 |
+| `#fusion-hint-list`（`.fh-list`） | 配方列容器：`max-height: calc(96px * var(--font-scale, 1))`（預設約 4 列）＋ `overflow-y:auto`、`scrollbar-width:none`、`::-webkit-scrollbar { display:none }` → 內部可捲但**看不到原生捲軸**。 |
+| `#fusion-hint-empty`（`.fh-empty`） | 無組合時的灰字「暫無可用配方」；有組合時加 `.hidden`。 |
+
+- 顯示時機：只在出牌／佈陣鏡頭。CSS `.view-stage #battle-fusion-hints { display: none; }` 直接把整個面板收掉，所以觀戰、結算動畫、教學觀戰步驟都不會看到它；`renderFusionHints()` 在 `battle.phase === "SETTLING"` 時也會回空清單當第二層保險。
+- 呼叫點：`renderBattle()` 尾端、`setBattleView("play")`（非結算中）各一次；放卡／移卡都走 `renderBattle()`，所以面板永遠跟盤面同步。
+
+### 實測（Edge headless，1280×720，`data-font-size="lg"`，7 組配方）
+| 量測 | 值 |
+|---|---|
+| 玩家資訊條 `.bv-player .label` | y 99–155（高 56） |
+| `#battle-fusion-hints` | y 165–308（在資訊條下方 10px，零重疊）、x 與資訊條同為 161 |
+| 行動值 `50` 標籤 | y 114–136、x 134–160 → 在面板左上方，未被遮擋 |
+| 手牌提示列 `.play-tray` | y 512 起 → 面板底部 308 仍留有 204px |
+| `.fh-list` | clientHeight 111 / scrollHeight 201（7 列）→ 內部捲動、無原生捲軸 |
+
+### 一列配方的 DOM 結構
+```text
+.fh-row (＋ .auto 棋盤相鄰必熔合 / ＋ .unaffordable 代價付不起 / ＋ .active 點選中)
+  .fh-chip.num|.mech|.func|.curse   材料 A（卡名，max-width:88px + ellipsis）
+  .fh-arrow ＋
+  .fh-chip ...                       材料 B
+  .fh-arrow →
+  .fh-out                            產物名
+  .fh-land                           「📍 第R列第C行」落點徽章（auto 熔合才有；v1.4.9）
+  .fh-cost                           「25G」「8 AP」代價徽章（有代價才有）
+  .fh-lack                           「金幣不足／行動值不足／金幣／行動值不足」（付不起才有）
+  .fh-hand-tag                       「✋ 手牌」（材料之一在手上才有）
+```
+- 資料來源 `fusionHintEntries()`（`js/battle-ui.js`）：掃描池＝手牌＋棋盤去重後的卡，兩兩跑 `findMerge`；只收 `recipe` 與同名 `upgrade`（通用同類升星 `generic` 不收）；棋盤十字相鄰的組合標 `auto: true` 並排最前面；正反序配方都列（順序敏感產物不同時）。
+- 每筆形狀：`{ a, aRef, b, bRef, product, cost, affordable, auto }`，`aRef/bRef` 是 `{src:"board", r, c}` 或 `{src:"hand", index}`。AI 2 若要新增提示來源，只要回傳同樣形狀即可。
+- 上限 `FUSE_HINT_MAX = 12` 列，其餘不渲染（避免一次算太多）。
+
+### 高亮聯動
+- 滑過（`mouseenter`）或點擊 `.fh-row` → `highlightFuseHint(entry)`：棋盤材料用 `cellEl(r,c)`、手牌材料用 `handElByIndex[index]`（`renderBattle()` 建立的手牌 DOM 索引表），加上 `.fuse-hint-glow`（金框＋`fuseHintPulse` 脈動）；`mouseleave` 或再點一次即清除。
+- `.fuse-hint-glow` 只加在 `.card`／`.cell` 上，不會動到卡片資料；結算流程完全不受影響。
+
+### 產物落點預演（v1.4.9）——確認攻擊「之前」就知道合成卡會落在哪格
+- `fuseLandingPlan(entries)`（`js/battle-ui.js`）做沙盤推演：複製盤面後，照 `tryFieldMerge` 的同一套規則（配方優先、其餘掃描順序；先放主材料錨點、放不下掃第一個可放格）逐組模擬，前一組清掉的格與新產物佔格都會算進去——多組連鎖時落點也準。**純讀盤面，不動任何戰鬥狀態**；放不下回 `null`（＝ tryFieldMerge 會把產物塞進手牌）。
+- v1.4.9 資料層修正：`fusionHintEntries()` 的同名簽章去重改為「auto 版優先」（`Map` 簽章表）——手牌有同名材料時，棋盤相鄰那組（一定會熔合）會原位取代手牌搭配版，否則 auto 列與 📍 落點預演會憑空消失（真實瀏覽器 QA 實測案例：手牌增幅＋盤面狂暴＋增幅）。
+- `renderFusionHints()` 會把結果寫進 `entry.landing`，`auto` 列多一個徽章：`📍 第R列第C行`（放不下則 `📍 放不下→手牌`）；手牌搭配列（非 auto）不預演——位置取決於玩家放哪。
+- 滑過該列時：落點不是材料格 → `.cell.fuse-land-glow` 綠框脈動；落點就是材料格（原地合成）→ 金框上疊 `.fuse-land-pin` 📍 大頭釘。兩者都由 `clearFuseHintGlow()` 在滑離／換列／重繪時收掉（`fuseHintPinEls` 陣列記錄大頭釘節點）。
+- 用途：玩家看著落點決定機制卡要貼哪——「合成卡會停在這格」→ 增幅／連鎖／超新星貼著放＝最高傷害。
+
+### 大字模式（lg = 1.16）
+- 所有字級都是 `calc(px * var(--font-scale, 1))`；卡名／產物名用 `max-width` + `text-overflow: ellipsis` + `white-space: nowrap`，列本身 `flex-wrap: wrap` → 大字時自動換行，面板寬度固定 272px 不會被撐爆。
+- `.fh-list` 的 `max-height` 也乘上 `--font-scale`，所以大字模式列高變高時，捲動區仍維持約 4 列的可視高度。
+- 列內距 `padding: 1px 3px`、`line-height: 1.2`（`--font-scale` 同步），實測 lg 模式 7 列 / 可視 111px ≈ 4 列完整＋第 5 列露出，不擁擠。
+
+### 對應測試
+`test/run-tests.js` 21f 區塊（21f＝面板：空盤灰字、`auto` 列、滑過材料格發光、點擊保持/取消、手牌搭配 `✋` 標記與手牌發光、結算中不列）＋ v1.4.7 區塊（全面配對、順序敏感配方、`unaffordable`／`金幣不足`）＋ v1.4.8 靜態檢查（`.bv-player` flex column＋gap 10px、面板非絕對定位且 `margin-left:28px`、`.fh-list` 隱藏捲軸、`.fh-row` 收緊內距、HTML 內面板位於玩家資訊欄中）。
+
+
+## 十三、敵方棋子與一鏡到底（v1.5.0，AI 3 核心玩法重構）
+
+### 資料層（js/enemy-board.js）
+- `battle.enemyPieces: [{ id, owner:"enemy", r, c, attack, hp, maxHp, icon, alive }]` 是**平行層**：敵棋不塞進 `battle.board`（玩家卡專用）。佔格判定唯一入口 `enemyAt(r, c)`（只認存活棋）；`aliveEnemyPieces()` / `syncMonsterHpFromPieces()` 為聚合輔助。
+- `battle.monsterHp` 保留為聚合血量（＝存活棋 hp 加總）；血條 UI、勝負判定、`damageShown` 語意完全不變。**測試或主控台直接覆寫 `monsterHp` 會被 sync 蓋掉**——要設血量請改 `battle.enemyPieces`（測試用 `setSoloPiece(hp, atk)` 輔助）。
+- 生成：`spawnEnemyPieces(cfg, nodeType)` 於 `startBattle` 呼叫；數量 `min(5, 1+run.layer)`（BOSS 恆 5），站位模板 `ENEMY_PATTERNS` 只佔列 0～1（列 2～4 恆淨空 ≥15 格）。每回合**不重建**（舊 `buildMonsterFormation` 已刪）。
+- 傷害分配：`planPieceHits(sources)` 靜態規劃（每源打曼哈頓最近存活棋、溢出流下一顆）→ `volleyIntoPieces`（battle-flow.js 內 closure）按目標棋分組齊射，彈道從來源格飛向**敵棋格**；陣亡即 `renderBoardCellsAt` 騰空格子。
+- 反擊：`aliveEnemyPieces()` 逐顆出手（`enemyEffectiveAttack(piece)` 含光環），蜂群每顆拆 2 段，格擋只擋一段，絕對反擊反彈給「出手的那顆」。
+- 無差別光環：`ENEMY_AURA_MECHS = [boost, berserk, chain, parity, overclock, amp_tower]`；`enemyEffectiveAttack(piece, extra)` 是唯一算式（反擊、意圖列、渲染、拖曳預覽共用）；`mechAffectsEnemy(card, r, c)` 決定 ⚠️ 角標。
+
+### DOM 契約（battle-ui.js）
+- 敵棋格由 `buildBoardCell` 的 `epPiece` 分支渲染：`.cell.enemy-pawn`（AI 2 樣式）＋ `.enemy-atk` 徽章；受已放置光環波及時加 `.aura-hit` 並顯示 `6→12`。**敵棋格零監聽**（不掛 setupPointerDrag／mouseenter）。
+- 範圍機制卡蓋到敵棋 → 卡格加 `.aura-danger`（CSS ::after ⚠️ 角標）。
+- 拖曳／滑過預覽：`showEnemyAuraPreview(card, r, c)` / `hideEnemyAuraPreview()`（AI 2 前端層）——innerHTML 快照還原＋`.enemy-warning` 紅框＋`enemy-atk warn` 紅字 `6→12`；資料由 `enemyEffectiveAttack(piece, {card,r,c})` 注入。drag.js pointermove／buildBoardCell mouseenter 呼叫。
+- 反擊演出：敵棋格加 `.piece-strike`（220ms 紅閃）。
+
+### 一鏡到底
+- `setBattleView(view)` 收斂恆 `"play"`（舊呼叫點全相容）：`#battle-view` 恆帶 `view-play`、永不帶 `view-stage`；`#stage-scene` 收成精簡敵方橫幅（`top:40px`、高 64px，光錐／光池／地板 display:none）；`.board-stage` 恆 `top:112px` + `rotateX(0deg)`。
+- 已移除節點：`#monster-board`（3×3 舞台）、`#monster-strip`、`#eye-btn`、`#board-catcher`；`.is-resolving` 不再有例外放行對象。
+- `#damage-panel` 在 `bv-monster` 血條下方（AI 2 排版，`position: relative`）；危險脈衝改掛 `#stage-enemy-box`。
+
+### 對應測試
+`run-tests.js` 21g（棋子數量／站位模板／佔格守衛／planPieceHits 溢出／光環同倍率／鏡像骰與次元魔鏡連動）；24／25 節改寫為一鏡到底＋全滅語意；`setSoloPiece(hp, atk)` 測試輔助取代直接覆寫 monsterHp。

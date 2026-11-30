@@ -394,7 +394,15 @@ let roundBannerNumEl = null;
 let roundBannerTimer = null;
 
 function ensureRoundBanner() {
-  if (roundBannerEl) return roundBannerEl;
+  if (roundBannerEl) {
+    // 自我修復：節點若曾被清場或畫面重建拔掉，先掛回 body，否則 show 只是加在幽靈節點上
+    const attached = !!(roundBannerEl.parentNode || roundBannerEl.parent);
+    if (!attached && document.body && document.body.appendChild) {
+      roundBannerEl.className = "round-banner";
+      document.body.appendChild(roundBannerEl);
+    }
+    return roundBannerEl;
+  }
   if (!document.body || !document.body.appendChild) return null;
   // 已有節點就沿用（重開一局也不會累積），沒有才建
   let wrap = document.getElementById ? document.getElementById("round-banner") : null;
@@ -629,8 +637,35 @@ function hitstop(ms) {
 const FX_TRANSIENT_CLASSES = [
   "energy-orb", "blood-orb", "orb-num", "float-num", "hit-spark", "death-px",
   "drag-ghost", "fx-wave", "fx-beam-v", "fx-beam-h", "fx-impact", "fx-flash",
-  "fx-lightning", "fx-merge-ring", "confetti", "fx-px-wipe", "fx-px-sq", "round-banner",
+  "fx-lightning", "fx-merge-ring", "confetti", "fx-px-wipe", "fx-px-sq",
+  "cell-float", "fuse-ghost",
+  // 注意：不要放 round-banner。它是長駐節點（只切 .show），被刪掉的話
+  // fx.js 的快取會指到脫離 DOM 的節點，之後每回合的彈窗都不會再出現。
 ];
+
+/* ============================================================
+ * 【棋盤漂浮提示】（v1.4.4）結算時在格子內飄出「這一格發生了什麼」：
+ *   ＋5（加法階段）、×2（乘法階段）、🕳／🛡60%／❄（特殊階段）…
+ *   半透明小標籤，掛在 .cell（position:relative）內上浮淡出；
+ *   純顯示，不動棋盤資料；clearBattleFx 會把殘留的 .cell-float 一併掃掉。
+ * ============================================================ */
+function floatBoardBadge(r, c, text, kind) {
+  if (typeof document === "undefined" || !document || !text) return;
+  const boardEl = document.getElementById("board");
+  if (!boardEl || !boardEl.children) return;
+  const size = (typeof CONFIG !== "undefined" && CONFIG.gridSize) || 5;
+  const idx = r * size + c;
+  if (!(idx >= 0) || idx >= boardEl.children.length) return;
+  const cell = boardEl.children[idx];
+  if (!cell || !cell.appendChild) return;
+  const span = document.createElement("span");
+  span.className = "cell-float " + (kind || "add");
+  span.textContent = String(text);
+  cell.appendChild(span);
+  setTimeout(() => {
+    if (span && typeof span.remove === "function") span.remove();
+  }, 900);
+}
 
 function clearBattleFx() {
   if (typeof document === "undefined" || !document) return;
@@ -651,9 +686,28 @@ function clearBattleFx() {
       }
     });
   });
+  // 棋盤漂浮提示（.cell-float）掛在 .cell 裡面、不是 #board 的直接子節點 → 另外掃一層
+  const boardHost = document.getElementById ? document.getElementById("board") : null;
+  if (boardHost && boardHost.children) {
+    Array.prototype.slice.call(boardHost.children).forEach(cell => {
+      // v1.4.8 戰地熔合產物落點標記：金框 class 摘掉（徽章節點在下面一起掃）
+      if (cell && cell.classList) cell.classList.remove("fuse-land");
+      if (!cell || !cell.children || !cell.children.length) return;
+      Array.prototype.slice.call(cell.children).forEach(kid => {
+        const cn = " " + String(kid.className || "") + " ";
+        if (cn.indexOf(" cell-float ") < 0 && cn.indexOf(" fuse-ghost ") < 0 &&
+            cn.indexOf(" fuse-land-tag ") < 0) return;
+        if (typeof kid.remove === "function") kid.remove();
+        else if (cell.removeChild) cell.removeChild(kid);
+      });
+    });
+  }
   // 連鎖計數器：常駐節點只收折
   const chainEl = document.getElementById ? document.getElementById("chain-counter") : null;
   if (chainEl && chainEl.classList) chainEl.classList.remove("show", "chain-pop");
+  // 回合橫幅同樣是常駐節點（每回合都要重播）：只收掉 .show，絕對不能刪
+  const rbEl = document.getElementById ? document.getElementById("round-banner") : null;
+  if (rbEl && rbEl.classList) rbEl.classList.remove("show");
   // 怪物受擊白閃／數字結算殘影屬於暫態 class，一併摘掉防止跨回合殘留
   ["monster-avatar", "player-avatar"].forEach(id => {
     const el = document.getElementById ? document.getElementById(id) : null;

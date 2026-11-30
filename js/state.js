@@ -6,8 +6,8 @@
 let uidSeq = 1;
 
 const run = {
-  act: CONFIG.playerMaxAct,   // 行動值：怪物攻擊扣這裡；歸零後打不死怪物就失敗
-  maxAct: CONFIG.playerMaxAct, // 最大行動值
+  act: CONFIG.playerMaxAct,   // 行動值：無上限（怪物攻擊扣這裡；歸零後打不死怪物就失敗）
+  // maxAct 已移除（v1.4.6）：行動值就是單一數字，血條以 CONFIG.playerMaxAct 當滿格參考
   slain: 0,              // 打倒的怪物數：戰後行動值恢復量隨此成長
   gold: 0,
   deck: [],
@@ -32,10 +32,9 @@ const battle = {
   hand: [],
   drawPile: [],
   discardPile: [],
-  items: [],                 // 道具欄（白色功能卡）
-  itemUsesLeft: 1,           // 本回合剩餘道具使用次數（疾風可增加）
+  // v1.4.6：道具欄移除——白色物品卡跟其他卡一樣進抽牌堆／手牌，放到棋盤上參與結算
   roundPierceMult: 1,        // 狙擊：本回合總傷害乘算倍率（1 = 未使用，同時無視怪物減傷）
-  hasteFreePending: false,   // 疾風：本回合「下一個」道具 50% 不消耗（保留在道具欄）
+  roundItemDouble: false,    // 疾風：本回合物品卡效果結算兩次
   roundBlock: false,         // 本回合格擋
   roundReflect: false,       // 絕對反擊：抵擋並反彈怪物攻擊
   roundShieldOverflow: false,// 生命汲取：回復溢出轉護盾
@@ -46,7 +45,7 @@ const battle = {
   warpAdd: 0,                // 空間摺疊的全場加值
   chilledUids: new Set(),    // 過載冷卻中的數字卡（下次抽到數值減半）
   selectedHandIndex: -1,
-  monsterBoard: [],
+  enemyPieces: [],           // v1.5.0 敵方棋子（敵我共用 5×5 主棋盤；舊 monsterBoard 已廢除）
   monsterHp: 0,
   monsterMaxHp: 0,
   monsterDmg: 0,
@@ -63,7 +62,8 @@ const battle = {
   lastStandUsed: false,      // 「不屈」本場是否已用過（每場限 1 次）
   lastStand: false,          // 不屈發動中（最後一搏：這回合打不死就失敗）
   roundBerserkStack: false, // 狂暴堆疊（2 張以上狂暴）：本回合怪物攻擊 +50%
-  fieldMergeUsed: false,     // 戰地熔合：本回合是否已用過（每回合限 1 次）
+  fieldMergeUsed: false,     // 戰地熔合：本回合是否已合成過（v1.4.6 起每次結算會合完所有配方）
+  pendingMergeFx: null,      // 戰地熔合演出：結算開場要播的材料佔格／產物錨點（confirmAttack 寫入）
   twinSpawnsThisRound: 0,    // 雙子骰：本回合已複製幾張（每回合限 1 張，防無限複製）
   kaleidoSpawnsThisRound: 0, // 萬花筒骰：本回合已複製幾張（每回合限 1 張）
   relicAdrenalineUsed: false, // 腎上腺素注射器：本回合是否已抽過緊急牌（每回合重置）
@@ -109,7 +109,7 @@ const RELICS = {
       const heal = Math.max(0, Math.round((result.total || 0) * 0.1));
       if (heal <= 0) return "";
       const before = run.act;
-      run.act = Math.min(run.maxAct, run.act + heal);
+      run.act += heal;   // v1.4.6：行動值無上限
       const got = run.act - before;
       if (got <= 0) return "";
       if (typeof updateBattleBars === "function") updateBattleBars();
