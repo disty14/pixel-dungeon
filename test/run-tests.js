@@ -110,6 +110,7 @@ const FILES = [
   "js/lang-en.js", "js/i18n.js", "js/cards.js", "js/map.js",
   "js/battle.js", "js/enemy-board.js", "js/drag.js", "js/fx.js", "js/battle-ui.js",
   "js/battle-flow.js", "js/tutorial.js", "js/screens.js", "js/main.js",
+  "js/junior.js",
 ];
 for (const f of FILES) {
   const code = fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -4252,6 +4253,47 @@ const TEST_CODE = `
     syncMonsterHpFromPieces();
   }
 
+  /* ===== v2.0 junior-blitz：45 秒極速無數字版 ===== */
+  {
+    ok("junior：三元素剋制循環（火剋草、草剋水、水剋火）",
+      jrElemBeats("fire", "grass") && jrElemBeats("grass", "water") && jrElemBeats("water", "fire"));
+    ok("junior：反向不成立（火不剋水）", !jrElemBeats("fire", "water"));
+    eq("junior：同色合體星級相加", jrMergeStar(1, 1), 2);
+    eq("junior：合體星級上限 ★★★", jrMergeStar(2, 2), 3);
+    eq("junior：克制命中扣星級數量（★★ 打剋制敵 → ２ 心）", jrRpsDamage("fire", 2, { elem: "grass", star: 1 }), 2);
+    eq("junior：同屬性同星彈開（０ 傷害）", jrRpsDamage("fire", 1, { elem: "fire", star: 1 }), 0);
+    eq("junior：同屬性高星壓制低星扣１", jrRpsDamage("fire", 2, { elem: "fire", star: 1 }), 1);
+    eq("junior：被剋屬性攻擊無效", jrRpsDamage("fire", 3, { elem: "water", star: 1 }), 0);
+    ok("junior：三波總愛心 ２／４／６",
+      JR_WAVES.map(w => w.enemies.reduce((t, e) => t + e.hearts, 0)).join(",") === "2,4,6");
+    eq("junior：總時限 45 秒", JR_TIME_MS, 45000);
+    eq("junior：玩家固定５顆愛心", JR_HEARTS, 5);
+    ok("junior：⚡ 十字鄰域無差別升星（敵我共用）", (function () {
+      const b = jrEmptyBoard();
+      b[2][2] = { elem: "bolt", star: 1 };
+      b[2][1] = { elem: "fire", star: 1 };
+      const foes = [{ elem: "water", hearts: 1, star: 1, alive: true, r: 1, c: 2 }];
+      jrBoltUpgrade(b, foes);
+      return b[2][1].star === 2 && foes[0].star === 2 && foes[0].boosted === true;
+    })());
+    ok("junior：同色相鄰配對掃描（十字相鄰）", (function () {
+      const b = jrEmptyBoard();
+      b[0][0] = { elem: "fire", star: 1 };
+      b[0][1] = { elem: "fire", star: 1 };
+      b[1][0] = { elem: "water", star: 1 };
+      return jrMergePairs(b).length === 1;
+    })());
+    ok("junior：UI 文案零阿拉伯數字", !/[0-9０-９]/.test(
+      JR_WAVES.map(w => w.tag).join("") + "開打！再玩一次熱身混戰魔王"));
+    ok("junior：曼哈頓最近敵方目標", (function () {
+      const foes = [
+        { r: 1, c: 1, alive: true }, { r: 3, c: 3, alive: true },
+      ];
+      const t = jrNearestEnemy(foes, 4, 4);
+      return t && t.r === 3 && t.c === 3;
+    })());
+  }
+
   return results;
 })()
 `;
@@ -4903,6 +4945,15 @@ const TEST_CODE = `
     [battleSrc.indexOf("enemyEffectiveAttack(upPiece)") >= 0 &&
       battleSrc.indexOf("enemyEffectiveAttack(piece)") >= 0,
       "battle.js：鏡像骰／次元魔鏡讀含增益的敵方攻擊"],
+    [fs.readFileSync(path.join(ROOT, "js/junior.js"), "utf8").indexOf("function startJunior") >= 0 &&
+      html.indexOf('id="junior-root"') >= 0 && html.indexOf("js/junior.js") >= 0 &&
+      html.indexOf("css/junior.css") >= 0,
+      "junior-blitz：全屏模式入口／DOM／腳本樣式掛載齊備"],
+    [fs.readFileSync(path.join(ROOT, "css/junior.css"), "utf8").indexOf(".jr-doors") >= 0 &&
+      fs.readFileSync(path.join(ROOT, "css/junior.css"), "utf8").indexOf(".jr-ghost") >= 0,
+      "junior-blitz：像素雙門轉場＋滑動替身樣式齊備"],
+    [mainSrc.indexOf("startJunior") >= 0,
+      "junior-blitz：開始遊戲鈕優先進 junior 模式"],
   ];
   for (const [okc, name] of jsChecks) {
     if (okc) { pass++; console.log("  PASS  " + name); }

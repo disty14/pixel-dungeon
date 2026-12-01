@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/junior.css">
 </head>
 <body>
 <!-- 背景：城市夜晚電梯（站在車廂裡透過玻璃看窗外大樓往上跑），純裝飾、不接任何事件 -->
@@ -270,6 +271,21 @@
 </div>
 
 <!-- ===== 模組（依賴順序載入） ===== -->
+<!-- ===== junior-blitz：小學 4–6 年級 45 秒極速無數字版 ===== -->
+<div id="junior-root" class="jr-hidden">
+  <div class="jr-top">
+    <div class="jr-hearts">❤❤❤❤❤</div>
+    <div class="jr-wave">● ○ ○</div>
+    <div class="jr-time"><span class="jr-time-fill"></span></div>
+  </div>
+  <div class="jr-board"></div>
+  <div class="jr-tip">點手牌，再點棋盤格子</div>
+  <div class="jr-hand"></div>
+  <button class="jr-confirm">開打！</button>
+  <div class="jr-result jr-hidden"></div>
+  <div class="jr-doors jr-hidden"><i class="jr-door jr-door-l"></i><i class="jr-door jr-door-r"></i><span class="jr-door-badge">✧</span></div>
+</div>
+
 <script src="js/icons.js"></script>
 <script src="js/config.js"></script>
 <script src="js/state.js"></script>
@@ -290,5 +306,6 @@
 <script src="js/tutorial.js"></script>
 <script src="js/screens.js"></script>
 <script src="js/main.js"></script>
+<script src="js/junior.js"></script>
 </body>
 </html>

@@ -119,7 +119,9 @@ activateScreen("title");
 if (typeof I18N !== "undefined") I18N.init();   // 英文模式：載入時套用翻譯
 
 document.getElementById("title-start-btn").addEventListener("click", () => {
-  // v1.5.5：看過（或跳過）教學就直進地圖；想看：選項 →「重看新手教學」
+  // 【junior-blitz】45 秒極速無數字版：直接進入三波元素戰鬥
+  if (typeof startJunior === "function" && startJunior()) return;
+  // 舊模式（保留作為回退）
   if (tutorialShouldAutoStart()) startTutorial();
   else { renderMap(); showScreen("map"); }
 });

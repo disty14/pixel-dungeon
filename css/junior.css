@@ -1,0 +1,233 @@
+/* ============================================================
+ * 【junior-blitz】小學 4–6 年級 45 秒極速無數字版 — 全屏 UI
+ *   深藍像素舞台；紅／藍／綠三元素卡；紫色敵卡；愛心與星級；
+ *   像素雙門轉場；全程零阿拉伯數字。
+ * ============================================================ */
+#junior-root {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 14px 16px 18px;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .03) 0 2px, transparent 2px 8px),
+    radial-gradient(120% 90% at 50% 0%, #16324f 0%, #0b1a2b 70%, #08111c 100%);
+  color: #eaf3ff;
+  font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
+  overflow: hidden;
+}
+#junior-root.jr-hidden { display: none; }
+
+/* ── 頂部：愛心／波次／45 秒像素條 ── */
+.jr-top {
+  width: min(560px, 96vw);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+.jr-hearts {
+  font-size: clamp(16px, 2.4vw, 22px);
+  letter-spacing: 2px;
+  color: #ff5d7a;
+  text-shadow: 0 0 8px rgba(255, 93, 122, .6);
+  white-space: nowrap;
+}
+.jr-wave {
+  text-align: center;
+  font-size: clamp(14px, 2vw, 18px);
+  letter-spacing: 6px;
+  color: #ffd75e;
+}
+.jr-time {
+  width: 132px;
+  height: 14px;
+  border: 3px solid #d6253d;
+  background: #101d2e;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .45);
+  overflow: hidden;
+}
+.jr-time-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ffd75e, #ff8a3d);
+  transition: width .1s linear;
+}
+
+/* ── 5×5 棋盤 ── */
+.jr-board {
+  width: min(520px, 92vw);
+  aspect-ratio: 1 / 1;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  grid-template-rows: repeat(5, 1fr);
+  gap: 6px;
+  padding: 8px;
+  background: #0e2237;
+  border: 3px solid #2a4a6b;
+  box-shadow: 0 0 0 3px #08131f, inset 0 0 22px rgba(0, 0, 0, .5);
+}
+.jr-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: #16324a;
+  border: 3px solid #2a4a6b;
+  cursor: pointer;
+  user-select: none;
+  transition: transform .14s ease-out, box-shadow .18s ease-out;
+}
+.jr-cell:hover { box-shadow: inset 0 0 0 2px rgba(255, 215, 94, .45); }
+#junior-root.jr-snap .jr-cell { transform: scale(.99); }
+
+.jr-icon { font-size: clamp(20px, 3.4vw, 30px); line-height: 1; }
+.jr-stars { font-size: clamp(10px, 1.6vw, 13px); letter-spacing: 1px; color: #ffe9a8; }
+
+/* 玩家三元素卡 */
+.jr-card.jr-fire  { background: rgba(214, 37, 61, .28);  border-color: #ff5d7a; }
+.jr-card.jr-water { background: rgba(56, 189, 248, .24); border-color: #38bdf8; }
+.jr-card.jr-grass { background: rgba(74, 222, 128, .22); border-color: #4ade80; }
+.jr-card.jr-bolt  { background: rgba(255, 215, 94, .22);  border-color: #ffd75e; }
+
+/* 敵方紫色元素卡（拿起）／怪物立繪（放下） */
+.jr-foe { background: rgba(126, 24, 48, .5); border-color: #b06bd6; box-shadow: inset 0 0 0 2px rgba(176, 107, 214, .35); }
+.jr-foe.jr-boss { border-color: #ff5d7a; box-shadow: inset 0 0 0 2px rgba(255, 93, 122, .45), 0 0 14px rgba(255, 93, 122, .5); }
+.jr-fig { font-size: clamp(24px, 4vw, 36px); line-height: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .6)); }
+
+/* 命中／彈開／反擊 */
+@keyframes jrHit { 0%, 100% { transform: none; } 40% { transform: translateY(-4px) scale(1.05); } }
+@keyframes jrBounce { 0%, 100% { transform: none; } 30% { transform: translateX(-3px); } 60% { transform: translateX(3px); } }
+@keyframes jrHurt { 0%, 100% { filter: none; } 50% { filter: brightness(1.8) saturate(0); } }
+.jr-cell.jr-hit { animation: jrHit .32s ease-out; }
+.jr-cell.jr-bounce { animation: jrBounce .3s ease-out; }
+.jr-cell.jr-hurt { animation: jrHurt .32s ease-out; }
+
+/* ── 提示與手牌 ── */
+.jr-tip {
+  font-size: clamp(12px, 1.8vw, 15px);
+  color: #a9c7e6;
+  letter-spacing: 1px;
+}
+.jr-hand {
+  display: flex;
+  gap: 10px;
+  min-height: 74px;
+}
+.jr-hand-card {
+  width: clamp(56px, 9vw, 74px);
+  height: clamp(64px, 10vw, 84px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: #16324a;
+  border: 3px solid #2a4a6b;
+  color: #eaf3ff;
+  cursor: pointer;
+  transition: transform .12s ease-out, box-shadow .16s ease-out;
+}
+.jr-hand-card:hover { transform: translateY(-3px); }
+.jr-hand-card.jr-picked { box-shadow: 0 0 0 3px #ffd75e, 0 0 16px rgba(255, 215, 94, .6); transform: translateY(-4px); }
+.jr-hand-card.jr-fire  { border-color: #ff5d7a; }
+.jr-hand-card.jr-water { border-color: #38bdf8; }
+.jr-hand-card.jr-grass { border-color: #4ade80; }
+.jr-hand-card.jr-bolt  { border-color: #ffd75e; }
+.jr-hand-card .jr-icon { font-size: clamp(22px, 3.6vw, 30px); }
+
+.jr-confirm {
+  margin-top: 2px;
+  padding: 10px 34px;
+  font-size: clamp(16px, 2.4vw, 20px);
+  font-weight: bold;
+  letter-spacing: 4px;
+  color: #101d2e;
+  background: linear-gradient(180deg, #ffe9a8, #ffd75e);
+  border: 3px solid #d6253d;
+  box-shadow: 0 4px 0 #7e1830;
+  cursor: pointer;
+}
+.jr-confirm:active { transform: translateY(2px); box-shadow: 0 2px 0 #7e1830; }
+
+/* ── 同色合體滑動替身（fixed 頂層，不被重繪腰斬）── */
+.jr-ghost {
+  position: fixed;
+  z-index: 9500;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: rgba(255, 236, 170, .25);
+  box-shadow: 0 0 16px rgba(250, 204, 21, .85);
+  transition: transform 280ms cubic-bezier(.25, .8, .25, 1);
+  will-change: transform;
+}
+
+/* ── 像素雙門轉場 ── */
+.jr-doors { position: fixed; inset: 0; z-index: 9600; pointer-events: none; display: block; }
+.jr-doors.jr-hidden { display: none; }
+.jr-door {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50.5%;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .045) 0 2px, transparent 2px 8px),
+    repeating-linear-gradient(90deg, rgba(0, 0, 0, .18) 0 3px, transparent 3px 12px),
+    #223247;
+  transition: transform 240ms cubic-bezier(.4, 0, .2, 1);
+}
+.jr-door-l { left: 0; transform: translate3d(-101%, 0, 0); box-shadow: inset -4px 0 0 #d6253d, inset -6px 0 0 rgba(250, 204, 21, .55); }
+.jr-door-r { right: 0; transform: translate3d(101%, 0, 0); box-shadow: inset 4px 0 0 #d6253d, inset 6px 0 0 rgba(250, 204, 21, .55); }
+.jr-doors.jr-closing .jr-door { transform: translate3d(0, 0, 0); }
+.jr-doors.jr-opening .jr-door { transition-duration: 260ms; }
+.jr-doors.jr-opening .jr-door-l { transform: translate3d(-101%, 0, 0); }
+.jr-doors.jr-opening .jr-door-r { transform: translate3d(101%, 0, 0); }
+.jr-door-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: #ffe9a8;
+  font-size: clamp(18px, 3vw, 26px);
+  letter-spacing: 8px;
+  text-shadow: 0 0 10px rgba(255, 215, 94, .8);
+}
+
+/* ── 結果畫面 ── */
+.jr-result {
+  position: fixed;
+  inset: 0;
+  z-index: 9700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: rgba(8, 17, 28, .92);
+}
+.jr-result.jr-hidden { display: none; }
+.jr-result-icon { font-size: clamp(56px, 10vw, 92px); filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .6)); }
+.jr-result-hearts { font-size: clamp(22px, 3.4vw, 30px); letter-spacing: 4px; color: #ff5d7a; }
+.jr-result-pips { font-size: clamp(18px, 2.6vw, 24px); letter-spacing: 8px; color: #ffd75e; }
+.jr-again {
+  padding: 12px 40px;
+  font-size: clamp(16px, 2.4vw, 20px);
+  font-weight: bold;
+  letter-spacing: 3px;
+  color: #101d2e;
+  background: linear-gradient(180deg, #ffe9a8, #ffd75e);
+  border: 3px solid #d6253d;
+  box-shadow: 0 4px 0 #7e1830;
+  cursor: pointer;
+}
